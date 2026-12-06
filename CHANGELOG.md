@@ -7,9 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-06
+
+Metadata and documentation only. No runtime behaviour changed.
+
 ### Changed
 
+- `composer.json`: the author contact email is now `hello@adelzemzemi.com`. Earlier releases carry the previous address in their Packagist metadata.
+- `composer.json`: reworded `description`, dropped the `vimatech` keyword, and added `support` links (issues, source, security policy).
 - `composer.json`: the package `homepage` now points to `https://vimatech.io/open-source/`, and the author entry carries a `homepage` (`https://adelzemzemi.com/`). Packagist metadata only, no code change.
+- README, `SECURITY.md` and `CONTRIBUTING.md`: banner and heading, credits linked to adelzemzemi.com, roadmap section removed.
+- The `gap_free` comment in `config/numbering.php` describes what the option does instead of making a legal claim.
+
+### Fixed
+
+- `HasDocumentNumber::save()` declares its `$options` parameter with the array shape Laravel now uses, so static analysis passes against current framework versions. Docblock only.
 
 ## [1.1.0] - 2026-09-04
 
@@ -64,7 +76,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Database migration for the `document_number_sequences` table with a unique
   index on `(scope, type, period_key)`.
 
-[Unreleased]: https://github.com/vimatech-io/laravel-document-numbering/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/vimatech-io/laravel-document-numbering/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/vimatech-io/laravel-document-numbering/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/vimatech-io/laravel-document-numbering/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/vimatech-io/laravel-document-numbering/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/vimatech-io/laravel-document-numbering/compare/v1.0.0...v1.0.1
