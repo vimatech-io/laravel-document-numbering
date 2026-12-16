@@ -38,7 +38,8 @@ return [
     |
     | How many times the allocation transaction is retried when the database
     | reports a deadlock or a busy/locked error. Raise this for workloads with
-    | heavy write contention on the same sequence. Must be at least 1.
+    | heavy write contention on the same sequence. Must be an integer of at
+    | least 1; any other value is refused (cast an environment value).
     |
     */
 
@@ -80,7 +81,8 @@ return [
     |                ResetPolicy::Monthly  -> per calendar month
     |                ResetPolicy::Never    -> single continuous sequence
     |
-    |  - gap_free: read by the HasDocumentNumber trait only.
+    |  - gap_free: read by the HasDocumentNumber trait only. A boolean,
+    |              true when omitted; any other value is refused.
     |              true  -> the trait wraps the model's first save in a
     |                       transaction, so a failed insert releases the
     |                       number. The row lock is held until that commit.

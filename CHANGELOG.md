@@ -19,6 +19,8 @@ This release refuses configurations that could only produce duplicate or missing
 
 - **Behaviour change: `{seq:n}` is capped at 20 digits**, the most an unsigned 64-bit counter can have, and a wider one throws `InvalidPattern`. A width such as `{seq:99999999999999999999}` used to exhaust the PHP process while padding, which matters to an application that takes patterns from a settings screen. Widths from 21 upwards produced only leading zeros; if your pattern uses one, reduce it to 20 or less.
 
+- **Behaviour change: `lock_attempts` and `gap_free` refuse values of the wrong type** with `InvalidConfiguration`, like `require_period_in_pattern`. `lock_attempts` must be an integer of at least 1 (omitted or `null` means 5): `0`, or an uncast environment value such as `'3'`, used to fall back to 5 silently. `gap_free` must be a boolean (omitted means `true`): `'false'` used to be read as `true`. Cast environment values, for example `(int) env(...)`.
+
 ### Added
 
 - `NumberingManager::allocatesOn($connection)` (also on the facade): whether allocation runs on that connection, and so inside its transactions.

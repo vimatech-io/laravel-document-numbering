@@ -34,4 +34,13 @@ final class InvalidConfiguration extends NumberingException
             $given,
         ));
     }
+
+    public static function notPositiveInteger(string $key, string $given): self
+    {
+        return new self(sprintf(
+            '[%s] must be an integer of at least 1, %s given. An environment value needs a cast, such as (int) env(...).',
+            $key,
+            $given,
+        ));
+    }
 }

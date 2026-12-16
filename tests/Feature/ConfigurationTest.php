@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Vimatech\DocumentNumbering\Exceptions\InvalidConfiguration;
 use Vimatech\DocumentNumbering\Exceptions\InvalidPattern;
 use Vimatech\DocumentNumbering\Facades\Numbering;
+use Vimatech\DocumentNumbering\NumberingManager;
 
 it('refuses a misspelled reset policy with a numbering exception', function (): void {
     config()->set('numbering.types.invoice.reset', 'yealy');
@@ -86,4 +87,22 @@ it('treats an unset period check as off', function (): void {
     config()->set('numbering.types.invoice', ['pattern' => 'F-{seq:4}', 'reset' => 'yearly']);
 
     expect(Numbering::for('acme', 'invoice')->next())->toBe('F-0001');
+});
+
+it('refuses a lock_attempts value that is not a positive integer', function (mixed $value): void {
+    config()->set('numbering.lock_attempts', $value);
+
+    Numbering::for('acme', 'invoice')->next();
+})->with([0, -1, '3', 2.5])->throws(InvalidConfiguration::class, 'lock_attempts');
+
+it('refuses a gap_free value that is not a boolean', function (mixed $value): void {
+    config()->set('numbering.types.invoice.gap_free', $value);
+
+    Numbering::for('acme', 'invoice')->peek();
+})->with(['false', 0, 1])->throws(InvalidConfiguration::class, 'gap_free');
+
+it('treats a missing gap_free as true', function (): void {
+    config()->set('numbering.types.invoice', ['pattern' => 'INV-{seq:3}']);
+
+    expect(app(NumberingManager::class)->configFor('invoice')['gap_free'])->toBeTrue();
 });

@@ -204,7 +204,7 @@ final class NumberingManager
         return [
             'pattern' => $pattern,
             'reset' => $reset,
-            'gap_free' => (bool) ($raw['gap_free'] ?? true),
+            'gap_free' => $this->boolean("numbering.types.{$type}.gap_free", $raw['gap_free'] ?? null, true),
         ];
     }
 
@@ -298,20 +298,31 @@ final class NumberingManager
 
     private function requiresPeriodInPattern(): bool
     {
-        $value = $this->config->get('numbering.require_period_in_pattern');
+        $key = 'numbering.require_period_in_pattern';
 
-        if ($value !== null && ! is_bool($value)) {
-            throw InvalidConfiguration::notBoolean('numbering.require_period_in_pattern', get_debug_type($value));
+        return $this->boolean($key, $this->config->get($key), false);
+    }
+
+    private function boolean(string $key, mixed $value, bool $default): bool
+    {
+        if ($value === null) {
+            return $default;
         }
 
-        return $value === true;
+        return is_bool($value) ? $value : throw InvalidConfiguration::notBoolean($key, get_debug_type($value));
     }
 
     private function lockAttempts(): int
     {
         $attempts = $this->config->get('numbering.lock_attempts');
 
-        return is_int($attempts) && $attempts >= 1 ? $attempts : self::DEFAULT_LOCK_ATTEMPTS;
+        if ($attempts === null) {
+            return self::DEFAULT_LOCK_ATTEMPTS;
+        }
+
+        return is_int($attempts) && $attempts >= 1
+            ? $attempts
+            : throw InvalidConfiguration::notPositiveInteger('numbering.lock_attempts', var_export($attempts, true));
     }
 
     /**
