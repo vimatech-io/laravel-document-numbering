@@ -112,3 +112,18 @@ it('names the type when its pattern is absent, empty or not a string', function 
 
     Numbering::for('acme', 'invoice')->peek();
 })->with([null, '', 42])->throws(InvalidPattern::class, 'Document type [invoice] has no pattern.');
+
+it('names the offending value the same way for every setting', function (string $key, mixed $value, string $given): void {
+    config()->set($key, $value);
+
+    expect(fn () => Numbering::for('acme', 'invoice')->next())
+        ->toThrow(InvalidConfiguration::class, $given.' given');
+})->with([
+    'reset as a typo' => ['numbering.types.invoice.reset', 'yealy', "string 'yealy'"],
+    'reset as a boolean' => ['numbering.types.invoice.reset', true, 'bool true'],
+    'gap_free as a string' => ['numbering.types.invoice.gap_free', 'false', "string 'false'"],
+    'lock_attempts as a string' => ['numbering.lock_attempts', '3', "string '3'"],
+    'lock_attempts as zero' => ['numbering.lock_attempts', 0, 'int 0'],
+    'a long string' => ['numbering.lock_attempts', str_repeat('9', 41), 'string'],
+    'an array' => ['numbering.lock_attempts', [3], 'array'],
+]);

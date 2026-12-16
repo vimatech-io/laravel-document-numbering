@@ -301,7 +301,7 @@ final class NumberingManager
             return $default;
         }
 
-        return is_bool($value) ? $value : throw InvalidConfiguration::notBoolean($key, get_debug_type($value));
+        return is_bool($value) ? $value : throw InvalidConfiguration::notBoolean($key, $value);
     }
 
     private function lockAttempts(): int
@@ -314,7 +314,7 @@ final class NumberingManager
 
         return is_int($attempts) && $attempts >= 1
             ? $attempts
-            : throw InvalidConfiguration::notPositiveInteger('numbering.lock_attempts', var_export($attempts, true));
+            : throw InvalidConfiguration::notPositiveInteger('numbering.lock_attempts', $attempts);
     }
 
     /**

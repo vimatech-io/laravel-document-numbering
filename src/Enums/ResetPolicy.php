@@ -35,10 +35,7 @@ enum ResetPolicy: string
             return $value;
         }
 
-        if (! is_string($value)) {
-            throw InvalidConfiguration::unknownResetPolicy(get_debug_type($value));
-        }
-
-        return self::tryFrom($value) ?? throw InvalidConfiguration::unknownResetPolicy($value);
+        return (is_string($value) ? self::tryFrom($value) : null)
+            ?? throw InvalidConfiguration::unknownResetPolicy($value);
     }
 }

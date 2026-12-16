@@ -6,11 +6,11 @@ namespace Vimatech\DocumentNumbering\Exceptions;
 
 final class InvalidConfiguration extends NumberingException
 {
-    public static function unknownResetPolicy(string $value): self
+    public static function unknownResetPolicy(mixed $given): self
     {
         return new self(sprintf(
-            'Reset policy [%s] is not supported. Use one of: never, yearly, monthly, or a ResetPolicy case.',
-            $value,
+            'A reset policy must be one of: never, yearly, monthly, or a ResetPolicy case, %s given.',
+            self::describe($given),
         ));
     }
 
@@ -25,22 +25,31 @@ final class InvalidConfiguration extends NumberingException
         ));
     }
 
-    public static function notBoolean(string $key, string $given): self
+    public static function notBoolean(string $key, mixed $given): self
     {
         return new self(sprintf(
             '[%s] must be true or false, %s given. An environment value needs a cast, such as '
             .'(bool) env(...) or env(...) === \'true\'.',
             $key,
-            $given,
+            self::describe($given),
         ));
     }
 
-    public static function notPositiveInteger(string $key, string $given): self
+    public static function notPositiveInteger(string $key, mixed $given): self
     {
         return new self(sprintf(
             '[%s] must be an integer of at least 1, %s given. An environment value needs a cast, such as (int) env(...).',
             $key,
-            $given,
+            self::describe($given),
         ));
+    }
+
+    private static function describe(mixed $value): string
+    {
+        $exported = is_scalar($value) ? var_export($value, true) : '';
+
+        return $exported !== '' && strlen($exported) <= 40
+            ? get_debug_type($value).' '.$exported
+            : get_debug_type($value);
     }
 }
