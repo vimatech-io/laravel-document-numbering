@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Vimatech\DocumentNumbering\Enums;
 
 use DateTimeInterface;
+use Vimatech\DocumentNumbering\Exceptions\InvalidConfiguration;
 
 /**
  * Determines when a sequence restarts at 1 and how the period key is derived.
@@ -28,17 +29,20 @@ enum ResetPolicy: string
         };
     }
 
-    /**
-     * Normalise a loose config value into a ResetPolicy. Accepts an enum case
-     * or its string value; anything else (e.g. a missing key) falls back to
-     * Never. An unknown string is rejected loudly so misconfiguration surfaces.
-     */
     public static function fromConfig(mixed $value): self
     {
+        if ($value === null) {
+            return self::Never;
+        }
+
         if ($value instanceof self) {
             return $value;
         }
 
-        return is_string($value) ? self::from($value) : self::Never;
+        if (! is_string($value)) {
+            throw InvalidConfiguration::unknownResetPolicy(get_debug_type($value));
+        }
+
+        return self::tryFrom($value) ?? throw InvalidConfiguration::unknownResetPolicy($value);
     }
 }

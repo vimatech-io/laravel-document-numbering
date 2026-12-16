@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- An unknown `reset` value (`'yealy'`) now throws `InvalidConfiguration`, a `NumberingException`, naming the value. It used to escape as a raw `ValueError`. A `reset` that is neither a `ResetPolicy` case nor a string (`true`, `1`) used to fall back silently to `never`, disabling the period reset; it now throws too. A missing `reset` still means `never`.
+
 ## [1.1.1] - 2026-12-06
 
 Metadata and documentation only. No runtime behaviour changed.
