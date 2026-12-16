@@ -13,4 +13,15 @@ final class InvalidConfiguration extends NumberingException
             $value,
         ));
     }
+
+    public static function gapFreeAcrossConnections(string $model, string $type): self
+    {
+        return new self(sprintf(
+            'Model [%s] saves on a different connection from numbering.connection, so a rolled-back save '
+            .'would leave a gap in gap-free type [%s]. Save the model on the numbering connection, or set '
+            .'gap_free to false for this type.',
+            $model,
+            $type,
+        ));
+    }
 }

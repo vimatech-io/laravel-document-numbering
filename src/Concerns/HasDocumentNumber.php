@@ -6,6 +6,7 @@ namespace Vimatech\DocumentNumbering\Concerns;
 
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
+use Vimatech\DocumentNumbering\Exceptions\InvalidConfiguration;
 use Vimatech\DocumentNumbering\Facades\Numbering;
 use Vimatech\DocumentNumbering\NumberingManager;
 
@@ -39,7 +40,8 @@ trait HasDocumentNumber
 
     /**
      * Wrap the initial save in a transaction for gap-free types so that the
-     * number allocation and the row INSERT are committed atomically.
+     * number allocation and the row INSERT are committed atomically. That only
+     * holds when both run on the same connection, so a mismatch is refused.
      *
      * @param  array{touch?: bool|null}  $options
      */
@@ -49,7 +51,13 @@ trait HasDocumentNumber
             return parent::save($options);
         }
 
-        return (bool) $this->getConnection()->transaction(
+        $connection = $this->getConnection();
+
+        if (! app(NumberingManager::class)->allocatesOn($connection)) {
+            throw InvalidConfiguration::gapFreeAcrossConnections(static::class, $this->documentNumberType());
+        }
+
+        return (bool) $connection->transaction(
             fn (): bool => parent::save($options),
         );
     }

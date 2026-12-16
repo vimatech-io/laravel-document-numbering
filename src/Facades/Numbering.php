@@ -14,6 +14,7 @@ use Vimatech\DocumentNumbering\PendingNumber;
  * @method static string peek(string $scope, string $type)
  * @method static bool hasEverAllocated(string $scope, string $type)
  * @method static bool knows(string $type)
+ * @method static bool allocatesOn(\Illuminate\Database\ConnectionInterface $connection)
  *
  * @see NumberingManager
  */

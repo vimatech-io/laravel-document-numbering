@@ -140,6 +140,14 @@ final class NumberingManager
     }
 
     /**
+     * Whether allocation runs on this very connection, and so inside its transactions.
+     */
+    public function allocatesOn(ConnectionInterface $connection): bool
+    {
+        return $this->connection() === $connection;
+    }
+
+    /**
      * Whether a document type is configured.
      */
     public function knows(string $type): bool

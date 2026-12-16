@@ -12,8 +12,9 @@ return [
     |--------------------------------------------------------------------------
     |
     | The connection used to read and write the sequence table. Leave null to
-    | use the application's default connection. Allocation always happens on a
-    | transactional, row-lock capable connection.
+    | use the application's default connection. A gap-free type only stays
+    | gap-free when the document is written on this same connection: the
+    | HasDocumentNumber trait refuses to save a gap-free model stored elsewhere.
     |
     */
 

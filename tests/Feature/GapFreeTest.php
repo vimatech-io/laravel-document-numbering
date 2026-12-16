@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Vimatech\DocumentNumbering\Exceptions\InvalidConfiguration;
 use Vimatech\DocumentNumbering\Facades\Numbering;
 use Vimatech\DocumentNumbering\Tests\Fixtures\Invoice;
 
@@ -74,4 +75,47 @@ it('does not consume a number when the model creation transaction rolls back', f
     // Because the type is gap-free, the rolled-back number is reused.
     $invoice = Invoice::create(['company_id' => 'acme']);
     expect($invoice->number)->toBe('INV-2026-00001');
+});
+
+it('refuses a gap-free save when the numbering connection is not the model connection', function (): void {
+    useSeparateNumberingConnection();
+
+    expect(fn () => Invoice::create(['company_id' => 'acme']))
+        ->toThrow(InvalidConfiguration::class, 'numbering.connection');
+
+    expect(Invoice::query()->count())->toBe(0);
+    expect(DB::connection('numbering')->table('document_number_sequences')->count())->toBe(0);
+});
+
+it('still saves a type that is not gap-free across two connections', function (): void {
+    useSeparateNumberingConnection();
+    config()->set('numbering.types.invoice.gap_free', false);
+
+    expect(Invoice::create(['company_id' => 'acme'])->number)->toBe('INV-2026-00001');
+});
+
+function useSeparateNumberingConnection(): void
+{
+    config()->set('database.connections.numbering', [
+        'driver' => 'sqlite',
+        'database' => ':memory:',
+        'prefix' => '',
+    ]);
+    config()->set('numbering.connection', 'numbering');
+
+    Schema::connection('numbering')->create('document_number_sequences', function (Blueprint $table): void {
+        $table->id();
+        $table->string('scope');
+        $table->string('type');
+        $table->string('period_key');
+        $table->unsignedBigInteger('last_value')->default(0);
+        $table->timestamps();
+        $table->unique(['scope', 'type', 'period_key']);
+    });
+}
+
+it('accepts a numbering connection named explicitly when it is the model connection', function (): void {
+    config()->set('numbering.connection', config('database.default'));
+
+    expect(Invoice::create(['company_id' => 'acme'])->number)->toBe('INV-2026-00001');
 });

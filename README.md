@@ -261,6 +261,12 @@ For **gap-free** types the trait wraps the first `save()` in a database
 transaction, so the number allocation and the row `INSERT` commit together: if
 the insert fails, the number is released back into the sequence.
 
+That only works when the model and the counters live on the same connection.
+If `numbering.connection` names a connection other than the model's, a
+rolled-back save would leave a gap, so the trait refuses the save of a gap-free
+model with `InvalidConfiguration`. Either keep both on one connection, or set
+`gap_free` to `false` for that type.
+
 ## Complete Example
 
 ```php
@@ -327,7 +333,13 @@ DB::transaction(function () use ($companyId, $payload) {
 });
 ```
 
-The `HasDocumentNumber` trait does this wrapping for you.
+The transaction must be opened on the numbering connection (the default
+connection unless `numbering.connection` is set). A transaction on any other
+connection does not contain the allocation, and its rollback leaves a gap; the
+package cannot detect this when you call the facade yourself.
+
+The `HasDocumentNumber` trait does this wrapping for you, and refuses to save
+when the model's connection is not the numbering connection.
 
 ### `gap_free: false` (fast sequential)
 

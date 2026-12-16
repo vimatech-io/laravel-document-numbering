@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`HasDocumentNumber` refuses to save a gap-free model whose connection is not the numbering connection**, with `InvalidConfiguration`. The trait wrapped the save in a transaction on the model's connection while the number was allocated on `numbering.connection`; when the two differed, a failed or rolled-back save still consumed the number, leaving a gap in a type configured as gap-free. If you hit this, store the model and the counters on one connection, or set `gap_free` to `false` for that type. Types with `gap_free: false` are not affected.
+
+### Added
+
+- `NumberingManager::allocatesOn($connection)` (also on the facade): whether allocation runs on that connection, and so inside its transactions.
+
 ### Fixed
 
 - **Concurrent allocations deadlocked on MySQL (InnoDB).** Allocation created the counter row with `insertOrIgnore`, which takes a shared lock on an existing key, then upgraded it with `SELECT ... FOR UPDATE`; two transactions holding the shared lock deadlocked each other. Measured with 8 processes and 200 allocations: 37 failed with `SequenceLocked` when called standalone, 145 failed inside a caller's transaction. Allocation now opens with an upsert that takes the exclusive lock directly, whether it inserts the row or finds it. The same measurement, and 800 allocations over 16 processes and 4 scopes, now completes with no failure, no duplicate and no gap on MySQL 8.4 and PostgreSQL 17. On MySQL and PostgreSQL each allocation consumes a value of the table's auto-increment `id`; the `id` column is not the document number and nothing reads it.
