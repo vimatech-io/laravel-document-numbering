@@ -29,6 +29,9 @@ vendor/bin/pest tests/Feature/ConcurrencyTest.php
 defaults to `127.0.0.1`. The test drops and recreates its tables, so point it
 at a throwaway database.
 
+Continuous integration runs this test on MySQL 8.4 and PostgreSQL 17 as well,
+in the `concurrency-mysql` and `concurrency-postgres` jobs of `ci.yml`.
+
 ## Code Style
 
 ```bash

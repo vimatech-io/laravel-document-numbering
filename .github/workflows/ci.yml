@@ -70,6 +70,100 @@ jobs:
         if: matrix.stability == 'prefer-stable'
         run: composer analyse
 
+  # SQLite serialises every write transaction, so the tests job cannot tell
+  # whether the sequence row lock holds. These run the concurrency test on
+  # engines with row locks: no other package in the set allocates under one.
+  concurrency-mysql:
+    runs-on: ubuntu-latest
+    name: Concurrency on MySQL
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: numbering
+          MYSQL_DATABASE: numbering
+          MYSQL_USER: numbering
+          MYSQL_PASSWORD: numbering
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, pdo_mysql, openssl
+          coverage: none
+
+      - name: Install dependencies
+        run: |
+          composer require "laravel/framework:13.*" "orchestra/testbench:11.*" "pestphp/pest:^4.0" --no-interaction --no-update --dev
+          composer update --prefer-stable --no-interaction
+
+      # The test skips itself without pcntl, which would hide the lock.
+      - name: Run the concurrency test
+        env:
+          NUMBERING_TEST_DRIVER: mysql
+          NUMBERING_TEST_HOST: 127.0.0.1
+          NUMBERING_TEST_PORT: 3306
+          NUMBERING_TEST_DATABASE: numbering
+          NUMBERING_TEST_USERNAME: numbering
+          NUMBERING_TEST_PASSWORD: numbering
+        run: vendor/bin/pest tests/Feature/ConcurrencyTest.php --fail-on-skipped
+
+  concurrency-postgres:
+    runs-on: ubuntu-latest
+    name: Concurrency on PostgreSQL
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: numbering
+          POSTGRES_PASSWORD: numbering
+          POSTGRES_DB: numbering
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd=pg_isready
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, pdo_pgsql, openssl
+          coverage: none
+
+      - name: Install dependencies
+        run: |
+          composer require "laravel/framework:13.*" "orchestra/testbench:11.*" "pestphp/pest:^4.0" --no-interaction --no-update --dev
+          composer update --prefer-stable --no-interaction
+
+      # The test skips itself without pcntl, which would hide the lock.
+      - name: Run the concurrency test
+        env:
+          NUMBERING_TEST_DRIVER: pgsql
+          NUMBERING_TEST_HOST: 127.0.0.1
+          NUMBERING_TEST_PORT: 5432
+          NUMBERING_TEST_DATABASE: numbering
+          NUMBERING_TEST_USERNAME: numbering
+          NUMBERING_TEST_PASSWORD: numbering
+        run: vendor/bin/pest tests/Feature/ConcurrencyTest.php --fail-on-skipped
+
   code-style:
     runs-on: ubuntu-latest
     name: Code style

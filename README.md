@@ -54,8 +54,8 @@ never happen.
 | UI | ❌ |
 
 > ⚠️ The package writes no engine-specific SQL. The concurrency test runs on
-> MySQL and PostgreSQL when pointed at them, but continuous integration runs it
-> on SQLite only. Read [Database notes](#database-notes).
+> MySQL and PostgreSQL when pointed at them, and continuous integration runs it
+> on SQLite, MySQL 8.4 and PostgreSQL 17. Read [Database notes](#database-notes).
 
 ## Requirements
 
@@ -437,8 +437,8 @@ allocations, standalone and inside a caller's transaction, asserting no
 duplicates and no gaps) runs on SQLite by default, where the serialisation
 comes from SQLite's database-wide write lock. Pointed at MySQL or PostgreSQL
 through `NUMBERING_TEST_DRIVER` (see [CONTRIBUTING](CONTRIBUTING.md)), it
-exercises the row lock itself. Continuous integration currently runs it on
-SQLite only.
+exercises the row lock itself. Continuous integration runs it on SQLite,
+MySQL 8.4 and PostgreSQL 17.
 
 If the database aborts a statement while waiting for the lock (a deadlock, or a
 lock timeout: MySQL's `innodb_lock_wait_timeout`, PostgreSQL's `lock_timeout`,
