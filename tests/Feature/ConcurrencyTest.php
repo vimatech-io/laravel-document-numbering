@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -56,6 +57,8 @@ beforeEach(function (): void {
 });
 
 afterEach(function (): void {
+    CarbonImmutable::setTestNow();
+
     if (isset($this->dbPath)) {
         removeSqliteFiles($this->dbPath);
     }
@@ -75,9 +78,17 @@ it('allocates with no gaps and no duplicates under concurrent processes', functi
         $this->markTestSkipped('The pcntl extension is required for the concurrency test.');
     }
 
+    $issuedOn = new DateTimeImmutable('2026-06-07 12:00:00');
     $workers = 8;
     $perWorker = 25;
     $total = $workers * $perWorker;
+
+    // A clock that crosses the year boundary mid-run: the allocations must not depend on it.
+    CarbonImmutable::setTestNow(function (): CarbonImmutable {
+        static $calls = 0;
+
+        return CarbonImmutable::parse(++$calls < 20 ? '2026-12-31 23:59:59' : '2027-01-01 00:00:01');
+    });
 
     // Children must open their own connection rather than share the parent's handle.
     DB::disconnect('concurrency');
@@ -97,9 +108,9 @@ it('allocates with no gaps and no duplicates under concurrent processes', functi
                 $db = DB::connection('concurrency');
 
                 for ($i = 0; $i < $perWorker; $i++) {
-                    $allocate = function () use ($db): void {
+                    $allocate = function () use ($db, $issuedOn): void {
                         $db->table('allocated_numbers')->insert([
-                            'value' => Numbering::for('acme', 'invoice')->next(),
+                            'value' => Numbering::for('acme', 'invoice')->next($issuedOn),
                         ]);
                     };
 
