@@ -143,6 +143,9 @@ final class NumberingManager
             ->exists();
     }
 
+    /**
+     * @internal The HasDocumentNumber trait's connection guard; not part of the public API.
+     */
     public function allocatesOn(ConnectionInterface $connection): bool
     {
         return $this->connection() === $connection;
