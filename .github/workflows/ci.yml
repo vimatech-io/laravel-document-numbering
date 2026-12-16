@@ -124,7 +124,7 @@ jobs:
           NUMBERING_TEST_DATABASE: numbering
           NUMBERING_TEST_USERNAME: numbering
           NUMBERING_TEST_PASSWORD: numbering
-        run: vendor/bin/pest tests/Feature/ConcurrencyTest.php --fail-on-skipped
+        run: vendor/bin/pest tests/Feature/ConcurrencyTest.php tests/Feature/ScopeCollationTest.php --fail-on-skipped
 
   concurrency-postgres:
     runs-on: ubuntu-latest
@@ -169,7 +169,7 @@ jobs:
           NUMBERING_TEST_DATABASE: numbering
           NUMBERING_TEST_USERNAME: numbering
           NUMBERING_TEST_PASSWORD: numbering
-        run: vendor/bin/pest tests/Feature/ConcurrencyTest.php --fail-on-skipped
+        run: vendor/bin/pest tests/Feature/ConcurrencyTest.php tests/Feature/ScopeCollationTest.php --fail-on-skipped
 
   code-style:
     runs-on: ubuntu-latest
