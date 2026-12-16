@@ -15,6 +15,7 @@ use Illuminate\Database\Query\Builder;
 use PDOException;
 use Vimatech\DocumentNumbering\Enums\ResetPolicy;
 use Vimatech\DocumentNumbering\Events\NumberAllocated;
+use Vimatech\DocumentNumbering\Exceptions\InvalidConfiguration;
 use Vimatech\DocumentNumbering\Exceptions\InvalidPattern;
 use Vimatech\DocumentNumbering\Exceptions\SequenceLocked;
 use Vimatech\DocumentNumbering\Exceptions\SequenceUnreadable;
@@ -187,8 +188,7 @@ final class NumberingManager
         $this->compiler->validate($pattern);
         $reset = ResetPolicy::fromConfig($raw['reset'] ?? null);
 
-        if ($this->config->get('numbering.require_period_in_pattern') === true
-            && ! $this->compiler->carriesPeriod($pattern, $reset)) {
+        if ($this->requiresPeriodInPattern() && ! $this->compiler->carriesPeriod($pattern, $reset)) {
             throw InvalidPattern::withoutPeriod($pattern, $reset->value);
         }
 
@@ -271,6 +271,17 @@ final class NumberingManager
         $table = $this->config->get('numbering.table');
 
         return is_string($table) ? $table : 'document_number_sequences';
+    }
+
+    private function requiresPeriodInPattern(): bool
+    {
+        $value = $this->config->get('numbering.require_period_in_pattern');
+
+        if ($value !== null && ! is_bool($value)) {
+            throw InvalidConfiguration::notBoolean('numbering.require_period_in_pattern', get_debug_type($value));
+        }
+
+        return $value === true;
     }
 
     private function lockAttempts(): int

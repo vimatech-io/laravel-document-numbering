@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Carbon\CarbonImmutable;
 use Vimatech\DocumentNumbering\Exceptions\InvalidConfiguration;
 use Vimatech\DocumentNumbering\Exceptions\InvalidPattern;
 use Vimatech\DocumentNumbering\Facades\Numbering;
@@ -56,18 +57,32 @@ it('refuses, when asked to, a pattern that would repeat its numbers in the next 
     'monthly without a year' => ['monthly', 'C-{MM}-{seq:3}'],
 ])->throws(InvalidPattern::class, 'reset');
 
-it('accepts, when asked to check, a pattern that carries its period', function (string $reset, string $pattern): void {
+it('accepts, when asked to check, a pattern that carries its period', function (string $reset, string $pattern, string $expected): void {
+    $this->travelTo(CarbonImmutable::parse('2026-06-07 12:00:00'));
     config()->set('numbering.require_period_in_pattern', true);
     config()->set('numbering.types.invoice', ['pattern' => $pattern, 'reset' => $reset]);
 
-    expect(Numbering::for('acme', 'invoice')->next())->toContain('1');
+    expect(Numbering::for('acme', 'invoice')->next())->toBe($expected);
 })->with([
-    'never' => ['never', 'T-{seq:4}'],
-    'yearly' => ['yearly', 'F{YY}-{seq:4}'],
-    'monthly' => ['monthly', 'C{YYYY}{MM}-{seq:3}'],
+    'never' => ['never', 'T-{seq:4}', 'T-0001'],
+    'yearly' => ['yearly', 'F{YY}-{seq:4}', 'F26-0001'],
+    'monthly' => ['monthly', 'C{YYYY}{MM}-{seq:3}', 'C202606-001'],
 ]);
 
 it('keeps accepting a pattern without its period unless asked to check', function (): void {
+    config()->set('numbering.types.invoice', ['pattern' => 'F-{seq:4}', 'reset' => 'yearly']);
+
+    expect(Numbering::for('acme', 'invoice')->next())->toBe('F-0001');
+});
+
+it('refuses a period check setting that is not a boolean', function (mixed $value): void {
+    config()->set('numbering.require_period_in_pattern', $value);
+
+    Numbering::for('acme', 'invoice')->next();
+})->with([1, '1', 'yes', 0])->throws(InvalidConfiguration::class, 'require_period_in_pattern');
+
+it('treats an unset period check as off', function (): void {
+    config()->set('numbering.require_period_in_pattern', null);
     config()->set('numbering.types.invoice', ['pattern' => 'F-{seq:4}', 'reset' => 'yearly']);
 
     expect(Numbering::for('acme', 'invoice')->next())->toBe('F-0001');

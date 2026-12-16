@@ -53,7 +53,8 @@ return [
     | or {YY} in its pattern, F-0001 is issued again every year. When true, a
     | type whose pattern does not carry its period (a year token for a yearly
     | reset, a year token and {MM} for a monthly one) is refused. Leave it false
-    | only if the period is shown elsewhere on your documents.
+    | only if the period is shown elsewhere on your documents. Any value other
+    | than true, false or null is refused: cast an environment value.
     |
     */
 

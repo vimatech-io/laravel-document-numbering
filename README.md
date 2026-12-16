@@ -257,7 +257,7 @@ configuration before doing anything else, so each of the three can throw:
 | --- | --- |
 | `UnknownDocumentType` | the type is absent from `numbering.types` |
 | `InvalidPattern` | the type has no `pattern`, its `pattern` has no `{seq:n}` token, uses a token the compiler does not know, or, with `require_period_in_pattern` on, does not carry its reset period |
-| `InvalidConfiguration` | the type's `reset` is not a `ResetPolicy` case nor one of `never`, `yearly`, `monthly` |
+| `InvalidConfiguration` | the type's `reset` is not a `ResetPolicy` case nor one of `never`, `yearly`, `monthly`, or `require_period_in_pattern` is neither a boolean nor null |
 
 Each reports a configuration the package cannot work with, and none is
 recoverable where it is raised: the fix is in `config/numbering.php` or in the

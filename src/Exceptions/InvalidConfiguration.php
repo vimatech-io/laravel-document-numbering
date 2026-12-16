@@ -24,4 +24,14 @@ final class InvalidConfiguration extends NumberingException
             $type,
         ));
     }
+
+    public static function notBoolean(string $key, string $given): self
+    {
+        return new self(sprintf(
+            '[%s] must be true or false, %s given. An environment value needs a cast, such as '
+            .'(bool) env(...) or env(...) === \'true\'.',
+            $key,
+            $given,
+        ));
+    }
 }
