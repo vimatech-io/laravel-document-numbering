@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Events\TransactionCommitting;
 use Illuminate\Database\QueryException;
@@ -14,10 +15,12 @@ use Vimatech\DocumentNumbering\Facades\Numbering;
 use Vimatech\DocumentNumbering\Tests\Fixtures\FailingAfterCommitListener;
 
 beforeEach(function (): void {
+    CarbonImmutable::setTestNow('2026-06-07 12:00:00');
     config()->set('numbering.lock_attempts', 1);
 });
 
 afterEach(function (): void {
+    CarbonImmutable::setTestNow();
     $pdo = DB::connection()->getPdo();
 
     if ($pdo->inTransaction()) {

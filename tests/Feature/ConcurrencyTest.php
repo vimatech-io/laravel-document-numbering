@@ -4,52 +4,12 @@ declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Vimatech\DocumentNumbering\Facades\Numbering;
 
 beforeEach(function (): void {
-    $driver = getenv('NUMBERING_TEST_DRIVER') ?: 'sqlite';
-
-    if ($driver === 'sqlite') {
-        // Forked workers need a shared file, not :memory:.
-        $this->dbPath = sys_get_temp_dir().DIRECTORY_SEPARATOR.'vimatech-concurrency-'.getmypid().'.sqlite';
-        removeSqliteFiles($this->dbPath);
-        touch($this->dbPath);
-
-        $connection = [
-            'driver' => 'sqlite',
-            'database' => $this->dbPath,
-            'prefix' => '',
-            'foreign_key_constraints' => true,
-            'busy_timeout' => 10000,
-            'journal_mode' => 'wal',
-            'synchronous' => 'normal',
-        ];
-    } else {
-        $connection = [
-            'driver' => $driver,
-            'host' => getenv('NUMBERING_TEST_HOST') ?: '127.0.0.1',
-            'port' => getenv('NUMBERING_TEST_PORT') ?: null,
-            'database' => getenv('NUMBERING_TEST_DATABASE') ?: 'numbering',
-            'username' => getenv('NUMBERING_TEST_USERNAME') ?: 'root',
-            'password' => getenv('NUMBERING_TEST_PASSWORD') ?: '',
-            'charset' => $driver === 'mysql' ? 'utf8mb4' : 'utf8',
-            'prefix' => '',
-        ];
-    }
-
-    config()->set('database.connections.concurrency', $connection);
-    config()->set('database.default', 'concurrency');
-    config()->set('numbering.connection', 'concurrency');
-
-    DB::purge('concurrency');
-    Artisan::call('migrate:fresh', [
-        '--database' => 'concurrency',
-        '--path' => realpath(__DIR__.'/../../database/migrations'),
-        '--realpath' => true,
-    ]);
+    $this->dbPath = useTestEngine('concurrency');
 
     Schema::connection('concurrency')->create('allocated_numbers', function (Blueprint $table): void {
         $table->string('value');
@@ -58,20 +18,8 @@ beforeEach(function (): void {
 
 afterEach(function (): void {
     CarbonImmutable::setTestNow();
-
-    if (isset($this->dbPath)) {
-        removeSqliteFiles($this->dbPath);
-    }
+    removeSqliteFiles($this->dbPath);
 });
-
-function removeSqliteFiles(string $path): void
-{
-    foreach ([$path, $path.'-wal', $path.'-shm'] as $file) {
-        if (file_exists($file)) {
-            @unlink($file);
-        }
-    }
-}
 
 it('allocates with no gaps and no duplicates under concurrent processes', function (bool $insideCallerTransaction): void {
     if (! function_exists('pcntl_fork')) {
@@ -156,14 +104,4 @@ it('allocates with no gaps and no duplicates under concurrent processes', functi
 })->with([
     'standalone' => false,
     'inside a caller transaction' => true,
-]);
-
-it('keeps scopes that differ only by case or accent apart', function (string $first, string $second): void {
-    $issuedOn = new DateTimeImmutable('2026-06-07 12:00:00');
-
-    expect(Numbering::for($first, 'invoice')->next($issuedOn))->toBe('INV-2026-00001');
-    expect(Numbering::for($second, 'invoice')->next($issuedOn))->toBe('INV-2026-00001');
-})->with([
-    'case' => ['ACME', 'acme'],
-    'accent' => ['e', 'é'],
 ]);

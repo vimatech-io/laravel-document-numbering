@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -12,6 +13,7 @@ use Vimatech\DocumentNumbering\Exceptions\SequenceUnreadable;
 use Vimatech\DocumentNumbering\Facades\Numbering;
 
 beforeEach(function (): void {
+    CarbonImmutable::setTestNow('2026-06-07 12:00:00');
     $this->dbPath = sys_get_temp_dir().DIRECTORY_SEPARATOR.'vimatech-failure-'.getmypid().'.sqlite';
     @unlink($this->dbPath);
     touch($this->dbPath);
@@ -43,6 +45,7 @@ beforeEach(function (): void {
 });
 
 afterEach(function (): void {
+    CarbonImmutable::setTestNow();
     if ($this->blocker->transactionLevel() > 0) {
         $this->blocker->rollBack();
     }
