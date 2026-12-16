@@ -106,3 +106,9 @@ it('treats a missing gap_free as true', function (): void {
 
     expect(app(NumberingManager::class)->configFor('invoice')['gap_free'])->toBeTrue();
 });
+
+it('names the type when its pattern is absent, empty or not a string', function (mixed $pattern): void {
+    config()->set('numbering.types.invoice', ['pattern' => $pattern, 'reset' => 'yearly']);
+
+    Numbering::for('acme', 'invoice')->peek();
+})->with([null, '', 42])->throws(InvalidPattern::class, 'Document type [invoice] has no pattern.');
