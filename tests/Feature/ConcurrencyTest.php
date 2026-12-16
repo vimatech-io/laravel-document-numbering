@@ -157,3 +157,13 @@ it('allocates with no gaps and no duplicates under concurrent processes', functi
     'standalone' => false,
     'inside a caller transaction' => true,
 ]);
+
+it('keeps scopes that differ only by case or accent apart', function (string $first, string $second): void {
+    $issuedOn = new DateTimeImmutable('2026-06-07 12:00:00');
+
+    expect(Numbering::for($first, 'invoice')->next($issuedOn))->toBe('INV-2026-00001');
+    expect(Numbering::for($second, 'invoice')->next($issuedOn))->toBe('INV-2026-00001');
+})->with([
+    'case' => ['ACME', 'acme'],
+    'accent' => ['e', 'é'],
+]);
