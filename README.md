@@ -81,6 +81,12 @@ php artisan vendor:publish --tag=numbering-migrations
 php artisan migrate
 ```
 
+The migration creates the table on your default database connection, whatever
+`numbering.connection` says. If you point `numbering.connection` at another
+connection, add `protected $connection = 'your-connection';` to the published
+migration before running it, or the package looks for its table where it does
+not exist.
+
 Publish the config (optional):
 
 ```bash
@@ -131,14 +137,14 @@ return [
 | `{YYYY}`  | 4-digit year                         | `2026`    |
 | `{YY}`    | 2-digit year                         | `26`      |
 | `{MM}`    | 2-digit month                        | `06`      |
-| `{seq:n}` | sequence value, zero-padded to `n` (at most 20) | `00042`   |
+| `{seq:n}` | sequence value, zero-padded to `n` (at most 19) | `00042`   |
 
 Everything outside a token is literal text, except a pair of braces: anything
 written between `{` and `}` is read as a token, so a pattern cannot contain
 literal braces around text. A sequence longer than its padding is **not**
-truncated (`{seq:3}` with value `12345` → `12345`). The padding is capped at 20
-digits, the most an unsigned 64-bit counter can have; a wider `{seq:n}` is
-refused with `InvalidPattern`.
+truncated (`{seq:3}` with value `12345` → `12345`). The padding is capped at 19
+digits, the most a PHP integer can have; a wider `{seq:n}` is refused with
+`InvalidPattern`.
 
 Every pattern must contain a `{seq:n}` token. A type without a pattern, or with
 a pattern that has no `{seq:n}`, would give every document the same number, so
@@ -185,8 +191,12 @@ one sequence. The published migration therefore gives `scope` and `type` the
 apart on every version of both. It still treats trailing spaces as
 insignificant (`acme` and `acme ` share a counter), so do not pass scopes with
 trailing spaces. A table created by an earlier version of the migration keeps
-its collation until you change it yourself. Scopes are limited to 255
-characters: a longer one makes `next()` throw `SequenceUnreadable`.
+its collation until you change it yourself. Scopes and type names are
+limited to 255 characters, the migration's column length: `next()`, `peek()`
+and `hasEverAllocated()` throw `InvalidSequenceKey` for a longer one, on every
+engine. If you created the table with a shorter string length
+(`Schema::defaultStringLength()`), keep MySQL's strict mode on (Laravel's
+default), or a longer scope is truncated and shares a counter.
 
 When you configure a scope column on a model (`$documentNumberScopeColumn`),
 that attribute **must be set before saving**. A missing value throws a
@@ -273,17 +283,22 @@ silently report an unused sequence. See below.
 ### Configuration errors
 
 `next()`, `peek()` and `hasEverAllocated()` all resolve the type's
-configuration before doing anything else, so each of the three can throw:
+configuration before doing anything else, so each of the three can throw the
+first four rows below. The last two come from one call only.
 
 | Exception | Raised when |
 | --- | --- |
 | `UnknownDocumentType` | the type is absent from `numbering.types` |
-| `InvalidPattern` | the type has no `pattern`, its `pattern` has no `{seq:n}` token, pads `{seq:n}` beyond 20 digits, uses a token the compiler does not know, or, with `require_period_in_pattern` on, does not carry its reset period |
-| `InvalidConfiguration` | the type's `reset` is not a `ResetPolicy` case nor one of `never`, `yearly`, `monthly`, or `require_period_in_pattern` is neither a boolean nor null |
+| `InvalidPattern` | the type has no `pattern`, its `pattern` has no `{seq:n}` token, pads `{seq:n}` beyond 19 digits, uses a token the compiler does not know, or, with `require_period_in_pattern` on, does not carry its reset period |
+| `InvalidConfiguration` | the type's `reset` is not a `ResetPolicy` case nor one of `never`, `yearly`, `monthly`; its `gap_free` is neither a boolean nor absent; or `require_period_in_pattern` is neither a boolean nor null |
+| `InvalidSequenceKey` | the scope or the type name is longer than 255 characters |
+| `InvalidConfiguration` (`next()` only) | `lock_attempts` is set and is not an integer of at least 1 |
+| `InvalidConfiguration` (`HasDocumentNumber`, on save) | a model of a gap-free type saves on a different connection from `numbering.connection` |
 
-Each reports a configuration the package cannot work with, and none is
-recoverable where it is raised: the fix is in `config/numbering.php` or in the
-type name the caller passed, not in the calling code path.
+Each reports a configuration or an argument the package cannot work with, and
+none is recoverable where it is raised: the fix is in `config/numbering.php`,
+in the model, or in the scope or type the caller passed, not in the calling
+code path.
 
 Every exception the package raises extends
 `Vimatech\DocumentNumbering\Exceptions\NumberingException`, and that is the type
@@ -477,7 +492,8 @@ request-scoped state in long-lived listeners.
 A lock wait timeout is retried by `next()` when it opened the transaction
 itself: up to `lock_attempts` times on MySQL and MariaDB (each attempt can wait
 `innodb_lock_wait_timeout`, 50 seconds by default), but not on PostgreSQL
-(`lock_timeout`), which Laravel does not treat as a concurrency error. Inside your transaction it is never retried by the package.
+(`lock_timeout`), which Laravel does not treat as a concurrency error. Inside
+your transaction it is never retried by the package.
 
 **What the test suite establishes, and what it does not.** Allocation goes
 through Laravel's query builder and contains no engine-specific SQL, so the same
@@ -562,8 +578,10 @@ final class SendInvoiceNumberToAccounting implements ShouldHandleEventsAfterComm
 }
 ```
 
-An exception thrown by a listener reaches the caller unchanged. What happens to
-the number depends on when the listener runs:
+An exception thrown by a listener reaches the caller unchanged, except that
+inside your transaction Laravel itself wraps a listener's deadlock in a
+`DeadlockException`. What happens to the number depends on when the listener
+runs:
 
 - A listener run during the dispatch fails inside the allocating transaction,
   so the allocation is rolled back and the number is released.
