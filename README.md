@@ -44,7 +44,7 @@ never happen.
 | Period resets (`yearly`, `monthly`, `never`) | ✅ |
 | Gap-free mode (transaction-bound) | ✅ |
 | "Has this sequence been used?" across all periods | ✅ |
-| Fast-sequential mode | ✅ |
+| Opt-out of the gap-free save wrapping in the trait (`gap_free: false`) | ✅ |
 | Concurrency-safe (row locks) | ✅ |
 | Eloquent trait, event & facade | ✅ |
 | Database-portable (MySQL, PostgreSQL, SQLite) | ⚠️ |
@@ -312,10 +312,15 @@ exists, then reads and increments it. Concurrent callers **serialise on the
 row** rather than racing the counter, on engines that implement row locks; see
 [Database notes](#database-notes).
 
+`next()` always allocates **inside the caller's open transaction** on the
+numbering connection, whatever the type's `gap_free` setting, and commits at
+once when there is none. `gap_free` is read by the `HasDocumentNumber` trait
+only, to decide whether it opens that transaction around the model's first
+save.
+
 ### `gap_free: true` (no gaps, default)
 
-The number is allocated **inside the caller's transaction**. The row lock is
-held until that transaction commits, so:
+Inside a transaction, the row lock is held until that transaction commits, so:
 
 - no other allocation for the same sequence can proceed until you commit, and
 - if you roll back, the increment is undone and the number is reused.
@@ -341,12 +346,14 @@ package cannot detect this when you call the facade yourself.
 The `HasDocumentNumber` trait does this wrapping for you, and refuses to save
 when the model's connection is not the numbering connection.
 
-### `gap_free: false` (fast sequential)
+### `gap_free: false`
 
-The number is committed as soon as it is allocated and is **not** returned on a
-later rollback, so gaps are possible. Choose this for sequences that may skip
-values (e.g. internal quote drafts), where throughput matters more than a
-perfectly dense sequence.
+The trait does not wrap the save: the number is committed before the model's
+`INSERT`, so a failed insert leaves a gap, and the row lock is released before
+the insert rather than after it. Through the facade it changes nothing: a
+number taken inside a transaction that rolls back is still released and
+reissued, exactly as for a gap-free type. Choose it for sequences that may skip
+values (internal quote drafts, for example).
 
 ### FrankenPHP / Laravel Octane (worker mode)
 

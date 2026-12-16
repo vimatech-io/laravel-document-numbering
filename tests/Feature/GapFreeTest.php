@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -119,3 +120,31 @@ it('accepts a numbering connection named explicitly when it is the model connect
 
     expect(Invoice::create(['company_id' => 'acme'])->number)->toBe('INV-2026-00001');
 });
+
+it('releases a number on rollback inside a caller transaction even when the type is not gap-free', function (): void {
+    expect(Numbering::for('acme', 'quote')->next())->toBe('QUO-2026-00001');
+
+    try {
+        DB::transaction(function (): void {
+            Numbering::for('acme', 'quote')->next();
+            throw new RuntimeException('boom');
+        });
+    } catch (RuntimeException) {
+    }
+
+    expect(Numbering::for('acme', 'quote')->next())->toBe('QUO-2026-00002');
+});
+
+it('makes gap_free decide whether the trait keeps the number of a failed insert', function (bool $gapFree, string $next): void {
+    config()->set('numbering.types.invoice.gap_free', $gapFree);
+    Schema::table('invoices', function (Blueprint $table): void {
+        $table->string('customer');
+    });
+
+    expect(fn () => Invoice::create(['company_id' => 'acme']))->toThrow(QueryException::class);
+
+    expect(Invoice::create(['company_id' => 'acme', 'customer' => 'x'])->number)->toBe($next);
+})->with([
+    'gap-free: the number is released' => [true, 'INV-2026-00001'],
+    'not gap-free: the number is consumed' => [false, 'INV-2026-00002'],
+]);

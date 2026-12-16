@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Documentation: corrected what `gap_free: false` does. The README and `config/numbering.php` said such a number was "committed as soon as it is allocated", not returned on rollback, with lower contention. `next()` never read the setting: inside a caller's transaction it joins it, holds the row lock until that commit and releases the number on rollback, exactly as for a gap-free type. `gap_free` only decides whether the `HasDocumentNumber` trait wraps the model's first save in a transaction. No behaviour changed.
+
+### Changed
+
 - **`HasDocumentNumber` refuses to save a gap-free model whose connection is not the numbering connection**, with `InvalidConfiguration`. The trait wrapped the save in a transaction on the model's connection while the number was allocated on `numbering.connection`; when the two differed, a failed or rolled-back save still consumed the number, leaving a gap in a type configured as gap-free. If you hit this, store the model and the counters on one connection, or set `gap_free` to `false` for that type. Types with `gap_free: false` are not affected.
 
 ### Added

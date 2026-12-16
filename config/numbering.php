@@ -64,13 +64,16 @@ return [
     |                ResetPolicy::Monthly  -> per calendar month
     |                ResetPolicy::Never    -> single continuous sequence
     |
-    |  - gap_free: true  -> the number is allocated inside the caller's
-    |                       transaction; a rollback returns the number to the
-    |                       pool, so the sequence has no gaps. Slower under
-    |                       contention (the row lock is held until commit).
-    |              false -> "fast sequential" mode: the number is committed
-    |                       immediately and is NOT returned on rollback, so
-    |                       gaps are possible. Lower contention.
+    |  - gap_free: read by the HasDocumentNumber trait only.
+    |              true  -> the trait wraps the model's first save in a
+    |                       transaction, so a failed insert releases the
+    |                       number. The row lock is held until that commit.
+    |              false -> the trait does not wrap the save: the number is
+    |                       committed before the insert, and a failed insert
+    |                       leaves a gap.
+    |              Numbering::for()->next() ignores it: it always joins the
+    |              caller's open transaction on the numbering connection,
+    |              or commits at once when there is none.
     |
     */
 
