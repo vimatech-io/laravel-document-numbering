@@ -45,4 +45,6 @@ it('refuses to count from zero when an existing counter holds no value', functio
 
     expect(fn () => app(NumberingManager::class)->next('default', 'invoice'))
         ->toThrow(SequenceUnreadable::class);
+    expect(fn () => app(NumberingManager::class)->peek('default', 'invoice'))
+        ->toThrow(SequenceUnreadable::class);
 });

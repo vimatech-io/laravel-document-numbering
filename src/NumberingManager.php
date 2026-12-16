@@ -125,13 +125,13 @@ final class NumberingManager
         $at ??= CarbonImmutable::now();
         $periodKey = $config['reset']->periodKey($at);
 
-        $current = $this->toSequence(
-            $this->rows($this->connection())
-                ->where('scope', $scope)
-                ->where('type', $type)
-                ->where('period_key', $periodKey)
-                ->value('last_value'),
-        );
+        $row = $this->rows($this->connection())
+            ->where('scope', $scope)
+            ->where('type', $type)
+            ->where('period_key', $periodKey)
+            ->first(['last_value']);
+
+        $current = $row === null ? 0 : $this->counterValue($row->last_value, $scope, $type, $periodKey);
 
         return $this->compiler->compile($config['pattern'], $current + 1, $at);
     }
@@ -235,13 +235,7 @@ final class NumberingManager
         );
 
         $value = (clone $row)->lockForUpdate()->value('last_value');
-
-        // A NULL counter (a nullable column, a hand edit) must not restart at 1 and reissue numbers.
-        if (! is_numeric($value)) {
-            throw new SequenceUnreadable($scope, $type, $periodKey);
-        }
-
-        $sequence = (int) $value + 1;
+        $sequence = $this->counterValue($value, $scope, $type, $periodKey) + 1;
         $row->update(['last_value' => $sequence, 'updated_at' => $now]);
 
         return $sequence;
@@ -272,9 +266,12 @@ final class NumberingManager
         }
     }
 
-    private function toSequence(mixed $value): int
+    /**
+     * A NULL counter (a nullable column, a hand edit) must not restart at 1 and reissue numbers.
+     */
+    private function counterValue(mixed $value, string $scope, string $type, string $periodKey): int
     {
-        return is_numeric($value) ? (int) $value : 0;
+        return is_numeric($value) ? (int) $value : throw new SequenceUnreadable($scope, $type, $periodKey);
     }
 
     private function rows(ConnectionInterface $connection): Builder
