@@ -44,3 +44,19 @@ it('validates patterns without rendering them', function (): void {
     expect(fn () => $this->compiler->validate('INV-{WAT}'))
         ->toThrow(InvalidPattern::class);
 });
+
+it('refuses a sequence width beyond the twenty digits a counter can reach', function (string $pattern): void {
+    expect(fn () => $this->compiler->validate($pattern))
+        ->toThrow(InvalidPattern::class, '20');
+})->with(['{seq:21}', '{seq:99999999999999999999}']);
+
+it('accepts a sequence width up to twenty digits', function (): void {
+    $this->compiler->validate('{seq:20}');
+
+    expect($this->compiler->compile('{seq:20}', 7, $this->at))->toBe('00000000000000000007');
+});
+
+it('names every supported token when it refuses an unknown one', function (): void {
+    expect(fn () => $this->compiler->validate('{Q}-{seq:2}'))
+        ->toThrow(InvalidPattern::class, 'Supported tokens: {YYYY}, {YY}, {MM}, {seq:n}.');
+});

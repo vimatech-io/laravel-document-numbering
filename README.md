@@ -125,10 +125,14 @@ return [
 | `{YYYY}`  | 4-digit year                         | `2026`    |
 | `{YY}`    | 2-digit year                         | `26`      |
 | `{MM}`    | 2-digit month                        | `06`      |
-| `{seq:n}` | sequence value, zero-padded to `n`   | `00042`   |
+| `{seq:n}` | sequence value, zero-padded to `n` (at most 20) | `00042`   |
 
-Everything outside a token is literal text. A sequence longer than its padding
-is **not** truncated (`{seq:3}` with value `12345` → `12345`).
+Everything outside a token is literal text, except a pair of braces: anything
+written between `{` and `}` is read as a token, so a pattern cannot contain
+literal braces around text. A sequence longer than its padding is **not**
+truncated (`{seq:3}` with value `12345` → `12345`). The padding is capped at 20
+digits, the most an unsigned 64-bit counter can have; a wider `{seq:n}` is
+refused with `InvalidPattern`.
 
 Every pattern must contain a `{seq:n}` token. A type without a pattern, or with
 a pattern that has no `{seq:n}`, would give every document the same number, so
@@ -256,7 +260,7 @@ configuration before doing anything else, so each of the three can throw:
 | Exception | Raised when |
 | --- | --- |
 | `UnknownDocumentType` | the type is absent from `numbering.types` |
-| `InvalidPattern` | the type has no `pattern`, its `pattern` has no `{seq:n}` token, uses a token the compiler does not know, or, with `require_period_in_pattern` on, does not carry its reset period |
+| `InvalidPattern` | the type has no `pattern`, its `pattern` has no `{seq:n}` token, pads `{seq:n}` beyond 20 digits, uses a token the compiler does not know, or, with `require_period_in_pattern` on, does not carry its reset period |
 | `InvalidConfiguration` | the type's `reset` is not a `ResetPolicy` case nor one of `never`, `yearly`, `monthly`, or `require_period_in_pattern` is neither a boolean nor null |
 
 Each reports a configuration the package cannot work with, and none is

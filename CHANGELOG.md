@@ -17,6 +17,8 @@ This release refuses configurations that could only produce duplicate or missing
 - Documentation: `NumberAllocated` is dispatched before the allocating transaction commits, for every type. The README said it was dispatched "after each allocation", and the event's docblock limited the in-transaction dispatch to gap-free types. A listener that sends an email or calls a webhook could therefore announce a number that a rollback later reissued. The README now says so and shows how to defer such a listener with `ShouldHandleEventsAfterCommit`. No behaviour changed.
 - `composer.json` requires `laravel/framework` instead of separate `illuminate/*` components. The package uses the `app()` and `config()` helpers, which only the framework ships. A Laravel application already has it, so nothing changes there; a project with only `illuminate/*` components could install the package and then fail at runtime, and is now refused at install.
 
+- **Behaviour change: `{seq:n}` is capped at 20 digits**, the most an unsigned 64-bit counter can have, and a wider one throws `InvalidPattern`. A width such as `{seq:99999999999999999999}` used to exhaust the PHP process while padding, which matters to an application that takes patterns from a settings screen. Widths from 21 upwards produced only leading zeros; if your pattern uses one, reduce it to 20 or less.
+
 ### Added
 
 - `NumberingManager::allocatesOn($connection)` (also on the facade): whether allocation runs on that connection, and so inside its transactions.

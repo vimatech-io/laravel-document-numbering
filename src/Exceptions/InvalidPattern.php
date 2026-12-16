@@ -4,14 +4,26 @@ declare(strict_types=1);
 
 namespace Vimatech\DocumentNumbering\Exceptions;
 
+use Vimatech\DocumentNumbering\Support\PatternCompiler;
+
 final class InvalidPattern extends NumberingException
 {
     public static function unknownToken(string $pattern, string $token): self
     {
         return new self(sprintf(
-            'Pattern [%s] contains an unknown token [%s]. Supported tokens: {YYYY}, {YY}, {MM}, {seq:n}.',
+            'Pattern [%s] contains an unknown token [%s]. Supported tokens: %s.',
             $pattern,
             $token,
+            PatternCompiler::supportedTokens(),
+        ));
+    }
+
+    public static function sequenceTooWide(string $pattern, int $maximum): self
+    {
+        return new self(sprintf(
+            'Pattern [%s] pads its sequence beyond %d digits, more than a counter can ever reach.',
+            $pattern,
+            $maximum,
         ));
     }
 
