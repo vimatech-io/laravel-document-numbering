@@ -7,42 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+This release refuses configurations that could only produce duplicate or missing numbers. Read **Changed** before upgrading: a configuration that hits one of these was already issuing duplicates or leaving gaps.
+
 ### Changed
 
+- **A type whose pattern has no `{seq:n}` token, or that has no pattern at all, is now refused with `InvalidPattern`** by `next()`, `peek()` and `hasEverAllocated()`, and by `PatternCompiler::validate()`. Such a type gave every document the same number (`INV-{YYYY}` produced `INV-2026` for every invoice of the year; a missing pattern produced an empty string). If your configuration has one, it was already producing duplicates: add a `{seq:n}` token before upgrading.
+- **`HasDocumentNumber` refuses to save a gap-free model whose connection is not the numbering connection**, with `InvalidConfiguration`. The trait wrapped the save in a transaction on the model's connection while the number was allocated on `numbering.connection`; when the two differed, a failed or rolled-back save still consumed the number, leaving a gap in a type configured as gap-free. If you hit this, store the model and the counters on one connection, or set `gap_free` to `false` for that type. Types with `gap_free: false` are not affected.
+- Documentation: corrected what `gap_free: false` does. The README and `config/numbering.php` said such a number was "committed as soon as it is allocated", not returned on rollback, with lower contention. `next()` never read the setting: inside a caller's transaction it joins it, holds the row lock until that commit and releases the number on rollback, exactly as for a gap-free type. `gap_free` only decides whether the `HasDocumentNumber` trait wraps the model's first save in a transaction. No behaviour changed.
 - Documentation: `NumberAllocated` is dispatched before the allocating transaction commits, for every type. The README said it was dispatched "after each allocation", and the event's docblock limited the in-transaction dispatch to gap-free types. A listener that sends an email or calls a webhook could therefore announce a number that a rollback later reissued. The README now says so and shows how to defer such a listener with `ShouldHandleEventsAfterCommit`. No behaviour changed.
 
 ### Added
 
-- `numbering.require_period_in_pattern` (default `false`). When `true`, a type whose pattern does not carry its reset period is refused with `InvalidPattern`: a yearly reset needs `{YYYY}` or `{YY}`, a monthly reset a year token and `{MM}`. Without them the counter restarts at 1 and repeats numbers already issued (`F-{seq:4}` with a yearly reset issues `F-0001` every January). It is opt-in so that existing configurations keep working; check yours before turning it on.
-
-### Added
-
-- `next()` and `peek()` accept an optional `DateTimeInterface` (`Numbering::for($scope, $type)->next($issuedOn)`), and `HasDocumentNumber` models can override `documentNumberDate()`. The period and the `{YYYY}`, `{YY}`, `{MM}` tokens are read from that date, in its own timezone. Without it, they come from the current time in the application timezone, as before: an invoice issued on 31 December and saved on 2 January was numbered in the new year, and an application running in UTC rolled the year over at 01:00 in Paris. Calls without the argument behave exactly as before.
-
-### Changed
-
-- Documentation: corrected what `gap_free: false` does. The README and `config/numbering.php` said such a number was "committed as soon as it is allocated", not returned on rollback, with lower contention. `next()` never read the setting: inside a caller's transaction it joins it, holds the row lock until that commit and releases the number on rollback, exactly as for a gap-free type. `gap_free` only decides whether the `HasDocumentNumber` trait wraps the model's first save in a transaction. No behaviour changed.
-
-### Changed
-
-- **`HasDocumentNumber` refuses to save a gap-free model whose connection is not the numbering connection**, with `InvalidConfiguration`. The trait wrapped the save in a transaction on the model's connection while the number was allocated on `numbering.connection`; when the two differed, a failed or rolled-back save still consumed the number, leaving a gap in a type configured as gap-free. If you hit this, store the model and the counters on one connection, or set `gap_free` to `false` for that type. Types with `gap_free: false` are not affected.
-
-### Added
-
 - `NumberingManager::allocatesOn($connection)` (also on the facade): whether allocation runs on that connection, and so inside its transactions.
+- `next()` and `peek()` accept an optional `DateTimeInterface` (`Numbering::for($scope, $type)->next($issuedOn)`), and `HasDocumentNumber` models can override `documentNumberDate()`. The period and the `{YYYY}`, `{YY}`, `{MM}` tokens are read from that date, in its own timezone. Without it, they come from the current time in the application timezone, as before: an invoice issued on 31 December and saved on 2 January was numbered in the new year, and an application running in UTC rolled the year over at 01:00 in Paris. Calls without the argument behave exactly as before.
+- `numbering.require_period_in_pattern` (default `false`). When `true`, a type whose pattern does not carry its reset period is refused with `InvalidPattern`: a yearly reset needs `{YYYY}` or `{YY}`, a monthly reset a year token and `{MM}`. Without them the counter restarts at 1 and repeats numbers already issued (`F-{seq:4}` with a yearly reset issues `F-0001` every January). It is opt-in so that existing configurations keep working; check yours before turning it on.
 
 ### Fixed
 
 - **Concurrent allocations deadlocked on MySQL (InnoDB).** Allocation created the counter row with `insertOrIgnore`, which takes a shared lock on an existing key, then upgraded it with `SELECT ... FOR UPDATE`; two transactions holding the shared lock deadlocked each other. Measured with 8 processes and 200 allocations: 37 failed with `SequenceLocked` when called standalone, 145 failed inside a caller's transaction. Allocation now opens with an upsert that takes the exclusive lock directly, whether it inserts the row or finds it. The same measurement, and 800 allocations over 16 processes and 4 scopes, now completes with no failure, no duplicate and no gap on MySQL 8.4 and PostgreSQL 17. On MySQL and PostgreSQL each allocation consumes a value of the table's auto-increment `id`; the `id` column is not the document number and nothing reads it.
 - A lock failure inside the caller's transaction now throws `SequenceLocked`, as documented, instead of a raw `Illuminate\Database\DeadlockException`. Its message keeps the database's own, so a caller's `DB::transaction($callback, $attempts)` still recognises the deadlock and retries.
 - A database failure that is not a lock failure (a missing table, for instance) is no longer reported as `SequenceLocked` ("Could not acquire a lock"). It throws `SequenceUnreadable`, with the database error as its previous exception. An exception thrown by a `NumberAllocated` listener is no longer wrapped at all.
-
-### Changed
-
-- **A type whose pattern has no `{seq:n}` token, or that has no pattern at all, is now refused with `InvalidPattern`** by `next()`, `peek()` and `hasEverAllocated()`, and by `PatternCompiler::validate()`. Such a type gave every document the same number (`INV-{YYYY}` produced `INV-2026` for every invoice of the year; a missing pattern produced an empty string). If your configuration has one, it was already producing duplicates: add a `{seq:n}` token before upgrading.
-
-### Fixed
-
 - An unknown `reset` value (`'yealy'`) now throws `InvalidConfiguration`, a `NumberingException`, naming the value. It used to escape as a raw `ValueError`. A `reset` that is neither a `ResetPolicy` case nor a string (`true`, `1`) used to fall back silently to `never`, disabling the period reset; it now throws too. A missing `reset` still means `never`.
 
 ## [1.1.1] - 2026-12-06

@@ -14,10 +14,12 @@
 
 Allocate sequential numbers for invoices, quotes and credit notes, using database
 transactions and row locks. Under concurrent requests two callers never take the
-same number, and a type with `gap_free: true` (the default) never leaves a hole in
-its sequence either. Whether a numbering scheme
-meets the rules of your jurisdiction is for you to establish; see
-[Database notes](#database-notes) for what each engine guarantees.
+same number, and a number allocated inside the transaction that writes its
+document is released if that transaction rolls back, so the sequence has no
+holes (the `HasDocumentNumber` trait does this for `gap_free: true` types, the
+default). Whether a numbering scheme meets the rules of your jurisdiction is for
+you to establish; see [Database notes](#database-notes) for what each engine
+guarantees.
 
 ## Why Laravel Document Numbering?
 
@@ -499,9 +501,11 @@ composer format     # Pint
 composer analyse    # PHPStan (level max)
 ```
 
-The suite includes a concurrency test that forks multiple worker processes
-against a shared SQLite database and asserts that the allocated numbers contain
-**no duplicates and no gaps**.
+The suite includes a concurrency test that forks multiple worker processes,
+allocating standalone and inside their own transactions, and asserts that the
+allocated numbers contain **no duplicates and no gaps**. It runs on SQLite by
+default and on MySQL or PostgreSQL when pointed at one; see
+[CONTRIBUTING](CONTRIBUTING.md).
 
 ## Design Principles
 
