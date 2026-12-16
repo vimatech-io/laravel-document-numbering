@@ -179,10 +179,16 @@ final class NumberingManager
         }
 
         $this->compiler->validate($pattern);
+        $reset = ResetPolicy::fromConfig($raw['reset'] ?? null);
+
+        if ($this->config->get('numbering.require_period_in_pattern') === true
+            && ! $this->compiler->carriesPeriod($pattern, $reset)) {
+            throw InvalidPattern::withoutPeriod($pattern, $reset->value);
+        }
 
         return [
             'pattern' => $pattern,
-            'reset' => ResetPolicy::fromConfig($raw['reset'] ?? null),
+            'reset' => $reset,
             'gap_free' => (bool) ($raw['gap_free'] ?? true),
         ];
     }

@@ -93,6 +93,9 @@ return [
     // Times the allocation transaction is retried on a deadlock / locked error.
     'lock_attempts' => 5,
 
+    // Refuse a pattern that would repeat its numbers after a reset.
+    'require_period_in_pattern' => false,
+
     'types' => [
         'invoice' => [
             'pattern' => 'INV-{YYYY}-{seq:5}',
@@ -145,8 +148,15 @@ The period and the `{YYYY}`, `{YY}`, `{MM}` tokens are read from the current
 time in the application timezone (`app.timezone`), unless you pass a date; see
 [Numbering by issue date](#numbering-by-issue-date).
 
-> Tip: include the matching date token in the pattern (`{YYYY}` for yearly,
-> `{YY}{MM}` for monthly) so reused sequence values stay unique across periods.
+A reset restarts the counter at `1`, so a pattern that does not carry its
+period repeats its numbers: with a yearly reset, `F-{seq:4}` issues `F-0001`
+again every January, and with a monthly reset `C-{YYYY}-{seq:3}` issues
+`C-2026-001` again every month. Include the matching tokens (`{YYYY}` or `{YY}`
+for yearly, a year token and `{MM}` for monthly).
+
+Set `require_period_in_pattern` to `true` to have such a type refused with
+`InvalidPattern`. It is off by default so that existing configurations keep
+working; leave it off only if the period is shown elsewhere on your documents.
 
 ### Scopes
 
@@ -244,7 +254,7 @@ configuration before doing anything else, so each of the three can throw:
 | Exception | Raised when |
 | --- | --- |
 | `UnknownDocumentType` | the type is absent from `numbering.types` |
-| `InvalidPattern` | the type has no `pattern`, its `pattern` has no `{seq:n}` token, or it uses a token the compiler does not know |
+| `InvalidPattern` | the type has no `pattern`, its `pattern` has no `{seq:n}` token, uses a token the compiler does not know, or, with `require_period_in_pattern` on, does not carry its reset period |
 | `InvalidConfiguration` | the type's `reset` is not a `ResetPolicy` case nor one of `never`, `yearly`, `monthly` |
 
 Each reports a configuration the package cannot work with, and none is

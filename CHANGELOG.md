@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `numbering.require_period_in_pattern` (default `false`). When `true`, a type whose pattern does not carry its reset period is refused with `InvalidPattern`: a yearly reset needs `{YYYY}` or `{YY}`, a monthly reset a year token and `{MM}`. Without them the counter restarts at 1 and repeats numbers already issued (`F-{seq:4}` with a yearly reset issues `F-0001` every January). It is opt-in so that existing configurations keep working; check yours before turning it on.
+
+### Added
+
 - `next()` and `peek()` accept an optional `DateTimeInterface` (`Numbering::for($scope, $type)->next($issuedOn)`), and `HasDocumentNumber` models can override `documentNumberDate()`. The period and the `{YYYY}`, `{YY}`, `{MM}` tokens are read from that date, in its own timezone. Without it, they come from the current time in the application timezone, as before: an invoice issued on 31 December and saved on 2 January was numbered in the new year, and an application running in UTC rolled the year over at 01:00 in Paris. Calls without the argument behave exactly as before.
 
 ### Changed

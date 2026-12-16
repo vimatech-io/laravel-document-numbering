@@ -23,6 +23,16 @@ final class InvalidPattern extends NumberingException
         ));
     }
 
+    public static function withoutPeriod(string $pattern, string $reset): self
+    {
+        return new self(sprintf(
+            'Pattern [%s] does not carry its %s reset period, so it would repeat the same numbers in the next '
+            .'period. Add {YYYY} or {YY} for a yearly reset, a year token and {MM} for a monthly one.',
+            $pattern,
+            $reset,
+        ));
+    }
+
     public static function missing(string $type): self
     {
         return new self(sprintf(

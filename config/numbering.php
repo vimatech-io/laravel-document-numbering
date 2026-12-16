@@ -46,6 +46,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Require the reset period in the pattern
+    |--------------------------------------------------------------------------
+    |
+    | A sequence that resets yearly restarts at 1 each January: without {YYYY}
+    | or {YY} in its pattern, F-0001 is issued again every year. When true, a
+    | type whose pattern does not carry its period (a year token for a yearly
+    | reset, a year token and {MM} for a monthly one) is refused. Leave it false
+    | only if the period is shown elsewhere on your documents.
+    |
+    */
+
+    'require_period_in_pattern' => false,
+
+    /*
+    |--------------------------------------------------------------------------
     | Document types
     |--------------------------------------------------------------------------
     |

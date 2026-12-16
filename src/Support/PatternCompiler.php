@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Vimatech\DocumentNumbering\Support;
 
 use DateTimeInterface;
+use Vimatech\DocumentNumbering\Enums\ResetPolicy;
 use Vimatech\DocumentNumbering\Exceptions\InvalidPattern;
 
 /**
@@ -55,6 +56,18 @@ final class PatternCompiler
         if (preg_grep(self::SEQUENCE, $matches[1]) === []) {
             throw InvalidPattern::withoutSequence($pattern);
         }
+    }
+
+    public function carriesPeriod(string $pattern, ResetPolicy $reset): bool
+    {
+        preg_match_all(self::TOKEN, $pattern, $matches);
+        $year = array_intersect(['YYYY', 'YY'], $matches[1]) !== [];
+
+        return match ($reset) {
+            ResetPolicy::Never => true,
+            ResetPolicy::Yearly => $year,
+            ResetPolicy::Monthly => $year && in_array('MM', $matches[1], true),
+        };
     }
 
     private function render(string $pattern, string $body, int $sequence, DateTimeInterface $at): string
