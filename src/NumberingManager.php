@@ -17,6 +17,7 @@ use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Database\Query\Builder;
 use PDOException;
 use RuntimeException;
+use Throwable;
 use Vimatech\DocumentNumbering\Enums\ResetPolicy;
 use Vimatech\DocumentNumbering\Events\NumberAllocated;
 use Vimatech\DocumentNumbering\Exceptions\InvalidConfiguration;
@@ -62,31 +63,33 @@ final class NumberingManager
 
         // Captured by reference: transaction()'s return type varies across framework versions.
         $number = '';
-        /** @var bool $listenerFailed written by reference inside the closure */
-        $listenerFailed = false;
+        /** @var Throwable|null $listenerException written by reference inside the closure */
+        $listenerException = null;
+        /** @var bool $committed written by reference inside the after-commit callback */
+        $committed = false;
 
-        $allocate = function () use (&$number, &$listenerFailed, $connection, $scope, $type, $periodKey, $config, $at): void {
-            // Reset on every attempt: a listener that failed on a retried attempt must not mark the next one.
-            $listenerFailed = false;
+        $allocate = function () use (&$number, &$listenerException, &$committed, $connection, $scope, $type, $periodKey, $config, $at): void {
             $sequence = $this->increment($connection, $scope, $type, $periodKey);
             $number = $this->compiler->compile($config['pattern'], $sequence, $at);
 
-            // Runs before any after-commit listener: past this point the allocation is committed.
-            $this->afterCommit($connection, function () use (&$listenerFailed): void {
-                $listenerFailed = true;
+            // Runs before any after-commit listener, and only once the allocation is committed.
+            $this->afterCommit($connection, function () use (&$committed): void {
+                $committed = true;
             });
 
-            $listenerFailed = true;
-            $this->events->dispatch(
-                new NumberAllocated($scope, $type, $periodKey, $sequence, $number),
-            );
-            $listenerFailed = false;
+            try {
+                $this->events->dispatch(new NumberAllocated($scope, $type, $periodKey, $sequence, $number));
+            } catch (Throwable $e) {
+                $listenerException = $e;
+
+                throw $e;
+            }
         };
 
         try {
             $connection->transaction($allocate, $this->lockAttempts());
         } catch (PDOException $e) {
-            if ($listenerFailed) {
+            if ($committed || $this->thrownBy($listenerException, $e)) {
                 throw $e;
             }
 
@@ -217,6 +220,15 @@ final class NumberingManager
             || $this->causedByConcurrencyError($e)
             || $e->getCode() === '55P03'
             || ($e->errorInfo[1] ?? null) === 1222;
+    }
+
+    /**
+     * Inside a caller's transaction Laravel rethrows a listener's deadlock wrapped in a DeadlockException.
+     */
+    private function thrownBy(?Throwable $listenerException, PDOException $e): bool
+    {
+        return $listenerException !== null
+            && ($e === $listenerException || $e->getPrevious() === $listenerException);
     }
 
     private function afterCommit(ConnectionInterface $connection, Closure $callback): void

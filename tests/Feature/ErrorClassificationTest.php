@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Events\TransactionCommitting;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -106,6 +107,42 @@ it('does not let a listener failure on one attempt disguise a lock failure on th
     expect(fn () => Numbering::for('acme', 'invoice')->next())
         ->toThrow(SequenceLocked::class, 'lock timeout');
     expect($listenerCalls)->toBe(1);
+});
+
+it('does not let a listener failure on one attempt pass off the next attempt\'s failure as its own', function (): void {
+    config()->set('numbering.lock_attempts', 2);
+
+    Event::listen(NumberAllocated::class, function (): void {
+        throw databaseError(['HY000', 5, 'database is locked']);
+    });
+
+    $begins = 0;
+    DB::connection()->beforeStartingTransaction(function () use (&$begins): void {
+        if (++$begins === 2) {
+            throw databaseError(['HY000', 1, 'disk I/O error']);
+        }
+    });
+
+    expect(fn () => Numbering::for('acme', 'invoice')->next())
+        ->toThrow(SequenceUnreadable::class, 'disk I/O error');
+});
+
+it('lets a listener\'s deadlock inside a caller transaction through as the framework raised it', function (): void {
+    $deadlock = databaseError(['40001', 1213, 'Deadlock found when trying to get lock']);
+    Event::listen(NumberAllocated::class, function () use ($deadlock): void {
+        throw $deadlock;
+    });
+
+    $thrown = null;
+
+    try {
+        DB::transaction(fn () => Numbering::for('acme', 'invoice')->next());
+    } catch (Throwable $e) {
+        $thrown = $e;
+    }
+
+    expect($thrown)->toBeInstanceOf(DeadlockException::class);
+    expect($thrown?->getPrevious())->toBe($deadlock);
 });
 
 it('reports a serialization failure inside a caller transaction as SequenceLocked', function (): void {
