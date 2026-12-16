@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Vimatech\DocumentNumbering\Concerns;
 
+use DateTimeInterface;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
 use Vimatech\DocumentNumbering\Exceptions\InvalidConfiguration;
@@ -76,7 +77,15 @@ trait HasDocumentNumber
         $this->setAttribute($column, Numbering::for(
             $this->documentNumberScope(),
             $this->documentNumberType(),
-        )->next());
+        )->next($this->documentNumberDate()));
+    }
+
+    /**
+     * The date whose period and date tokens the number carries, the current time when null.
+     */
+    public function documentNumberDate(): ?DateTimeInterface
+    {
+        return null;
     }
 
     /**

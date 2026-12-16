@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Vimatech\DocumentNumbering;
 
+use DateTimeInterface;
+
 /**
  * Fluent, scope-bound entry point returned by Numbering::for(). It defers to
  * the manager so the public API reads as Numbering::for($scope, $type)->next().
@@ -19,9 +21,9 @@ final class PendingNumber
     /**
      * Allocate and consume the next number for this scope/type.
      */
-    public function next(): string
+    public function next(?DateTimeInterface $at = null): string
     {
-        return $this->manager->next($this->scope, $this->type);
+        return $this->manager->next($this->scope, $this->type, $at);
     }
 
     /**
@@ -29,9 +31,9 @@ final class PendingNumber
      * The value is advisory: under concurrency another caller may take it
      * before you do.
      */
-    public function peek(): string
+    public function peek(?DateTimeInterface $at = null): string
     {
-        return $this->manager->peek($this->scope, $this->type);
+        return $this->manager->peek($this->scope, $this->type, $at);
     }
 
     /**

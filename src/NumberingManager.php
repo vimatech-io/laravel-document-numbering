@@ -61,12 +61,13 @@ final class NumberingManager
     }
 
     /**
-     * Allocate and consume the next number.
+     * Allocate and consume the next number. The period and the date tokens are read from $at,
+     * in its own timezone, and from the current time in the application timezone when omitted.
      */
-    public function next(string $scope, string $type): string
+    public function next(string $scope, string $type, ?DateTimeInterface $at = null): string
     {
         $config = $this->configFor($type);
-        $at = $this->now();
+        $at ??= CarbonImmutable::now();
         $periodKey = $config['reset']->periodKey($at);
         $connection = $this->connection();
 
@@ -102,10 +103,10 @@ final class NumberingManager
     /**
      * Return the number next() would produce, without consuming it.
      */
-    public function peek(string $scope, string $type): string
+    public function peek(string $scope, string $type, ?DateTimeInterface $at = null): string
     {
         $config = $this->configFor($type);
-        $at = $this->now();
+        $at ??= CarbonImmutable::now();
         $periodKey = $config['reset']->periodKey($at);
 
         $current = $this->toSequence(
@@ -263,10 +264,5 @@ final class NumberingManager
         $types = $this->config->get('numbering.types');
 
         return is_array($types) ? $types : [];
-    }
-
-    private function now(): DateTimeInterface
-    {
-        return CarbonImmutable::now();
     }
 }

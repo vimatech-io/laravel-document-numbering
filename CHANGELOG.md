@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `next()` and `peek()` accept an optional `DateTimeInterface` (`Numbering::for($scope, $type)->next($issuedOn)`), and `HasDocumentNumber` models can override `documentNumberDate()`. The period and the `{YYYY}`, `{YY}`, `{MM}` tokens are read from that date, in its own timezone. Without it, they come from the current time in the application timezone, as before: an invoice issued on 31 December and saved on 2 January was numbered in the new year, and an application running in UTC rolled the year over at 01:00 in Paris. Calls without the argument behave exactly as before.
+
 ### Changed
 
 - Documentation: corrected what `gap_free: false` does. The README and `config/numbering.php` said such a number was "committed as soon as it is allocated", not returned on rollback, with lower contention. `next()` never read the setting: inside a caller's transaction it joins it, holds the row lock until that commit and releases the number on rollback, exactly as for a gap-free type. `gap_free` only decides whether the `HasDocumentNumber` trait wraps the model's first save in a transaction. No behaviour changed.

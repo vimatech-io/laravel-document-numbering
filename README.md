@@ -141,6 +141,10 @@ The reset policy decides when the counter restarts at `1`, by computing a
 | `ResetPolicy::Yearly`    | `2026`                   | each year       |
 | `ResetPolicy::Monthly`   | `2026-06`                | each month      |
 
+The period and the `{YYYY}`, `{YY}`, `{MM}` tokens are read from the current
+time in the application timezone (`app.timezone`), unless you pass a date; see
+[Numbering by issue date](#numbering-by-issue-date).
+
 > Tip: include the matching date token in the pattern (`{YYYY}` for yearly,
 > `{YY}{MM}` for monthly) so reused sequence values stay unique across periods.
 
@@ -169,6 +173,33 @@ $preview = Numbering::for($companyId, 'invoice')->peek();
 
 // Has this sequence ever taken a number, in any period?
 $engaged = Numbering::for($companyId, 'invoice')->hasEverAllocated();
+```
+
+### Numbering by issue date
+
+`next()` and `peek()` accept an optional date. The period, and the date tokens
+of the pattern, are then read from that date, in that date's own timezone:
+
+```php
+// An invoice issued on 31 December, numbered on 2 January
+Numbering::for($companyId, 'invoice')->next($invoice->issued_on); // "INV-2026-00042"
+
+// The year as seen in Paris, whatever the application timezone
+Numbering::for($companyId, 'invoice')->next(now('Europe/Paris'));
+```
+
+A past date continues that period's counter: the number follows the last one
+issued in that period, not the last one issued overall. Whether your
+jurisdiction lets you issue into a period that has closed is for you to
+establish.
+
+With the trait, override `documentNumberDate()`:
+
+```php
+public function documentNumberDate(): ?DateTimeInterface
+{
+    return $this->issued_on;
+}
 ```
 
 ### Has the sequence been used yet?
