@@ -7,9 +7,6 @@ namespace Vimatech\DocumentNumbering\Enums;
 use DateTimeInterface;
 use Vimatech\DocumentNumbering\Exceptions\InvalidConfiguration;
 
-/**
- * Determines when a sequence restarts at 1 and how the period key is derived.
- */
 enum ResetPolicy: string
 {
     case Never = 'never';
@@ -17,8 +14,7 @@ enum ResetPolicy: string
     case Monthly = 'monthly';
 
     /**
-     * Build a stable period key for the given moment. Two allocations share a
-     * counter if and only if they produce the same (scope, type, period key).
+     * Stored in every counter row: changing a format starts new counters and reissues numbers.
      */
     public function periodKey(DateTimeInterface $at): string
     {

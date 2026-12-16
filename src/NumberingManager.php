@@ -27,19 +27,8 @@ use Vimatech\DocumentNumbering\Exceptions\UnknownDocumentType;
 use Vimatech\DocumentNumbering\Support\PatternCompiler;
 
 /**
- * Allocates sequential, concurrency-safe document numbers.
- *
- * Each (scope, type, period) tuple owns one counter row. Allocation runs in a
- * transaction that opens with an upsert taking that row's exclusive lock, so
- * concurrent callers serialise on the row rather than racing the counter. When
- * the caller has a transaction open on the numbering connection, allocation
- * joins it, whatever the type's gap_free setting, so a rollback releases the
- * number.
- *
- * The manager holds no mutable state: configuration is read from the config
- * repository on demand and the connection is resolved per call. That keeps it
- * safe to use as a long-lived singleton under FrankenPHP/Octane worker mode,
- * where it survives across requests.
+ * A singleton that outlives requests under Octane: keep it free of state, read config and resolve
+ * the connection on every call.
  *
  * @phpstan-type TypeConfig array{pattern: string, reset: ResetPolicy, gap_free: bool}
  */
@@ -47,9 +36,6 @@ final class NumberingManager
 {
     use DetectsConcurrencyErrors;
 
-    /**
-     * Fallback retry count when none is configured (see numbering.lock_attempts).
-     */
     private const DEFAULT_LOCK_ATTEMPTS = 5;
 
     public function __construct(
@@ -59,17 +45,13 @@ final class NumberingManager
         private readonly Repository $config,
     ) {}
 
-    /**
-     * Begin a scope-bound allocation: Numbering::for($scope, $type)->next().
-     */
     public function for(string $scope, string $type): PendingNumber
     {
         return new PendingNumber($this, $scope, $type);
     }
 
     /**
-     * Allocate and consume the next number. The period and the date tokens are read from $at,
-     * in its own timezone, and from the current time in the application timezone when omitted.
+     * The period and date tokens come from $at in its own timezone, or from now in the app timezone.
      */
     public function next(string $scope, string $type, ?DateTimeInterface $at = null): string
     {
@@ -116,9 +98,6 @@ final class NumberingManager
         return $number;
     }
 
-    /**
-     * Return the number next() would produce, without consuming it.
-     */
     public function peek(string $scope, string $type, ?DateTimeInterface $at = null): string
     {
         $config = $this->configFor($type);
@@ -137,16 +116,11 @@ final class NumberingManager
     }
 
     /**
-     * Whether this sequence has ever consumed a number, in any period.
-     *
-     * Deliberately not period-scoped, unlike peek(): under a yearly reset a
-     * sequence used all through last year is still an engaged sequence on
-     * 1 January, and a caller gating a settings lock on it must see that.
+     * Every period, unlike peek(): on 1 January a sequence used all last year is still engaged.
      */
     public function hasEverAllocated(string $scope, string $type): bool
     {
-        // Refuse an unknown type instead of reporting an unused sequence: a
-        // typo in the type would silently unlock what the caller is guarding.
+        // Refuses an unknown type: a typo must not report an unused sequence.
         $this->configFor($type);
 
         return $this->rows($this->connection())
@@ -156,25 +130,17 @@ final class NumberingManager
             ->exists();
     }
 
-    /**
-     * Whether allocation runs on this very connection, and so inside its transactions.
-     */
     public function allocatesOn(ConnectionInterface $connection): bool
     {
         return $this->connection() === $connection;
     }
 
-    /**
-     * Whether a document type is configured.
-     */
     public function knows(string $type): bool
     {
         return isset($this->types()[$type]);
     }
 
     /**
-     * Normalised configuration for a document type.
-     *
      * @return TypeConfig
      */
     public function configFor(string $type): array
