@@ -14,6 +14,7 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
 use Vimatech\DocumentNumbering\Enums\ResetPolicy;
 use Vimatech\DocumentNumbering\Events\NumberAllocated;
+use Vimatech\DocumentNumbering\Exceptions\InvalidPattern;
 use Vimatech\DocumentNumbering\Exceptions\SequenceLocked;
 use Vimatech\DocumentNumbering\Exceptions\SequenceUnreadable;
 use Vimatech\DocumentNumbering\Exceptions\UnknownDocumentType;
@@ -169,12 +170,16 @@ final class NumberingManager
         /** @var array<array-key, mixed> $raw */
         $raw = $types[$type];
 
-        $pattern = $raw['pattern'] ?? '';
-        $compiled = is_string($pattern) ? $pattern : '';
-        $this->compiler->validate($compiled);
+        $pattern = $raw['pattern'] ?? null;
+
+        if (! is_string($pattern) || $pattern === '') {
+            throw InvalidPattern::missing($type);
+        }
+
+        $this->compiler->validate($pattern);
 
         return [
-            'pattern' => $compiled,
+            'pattern' => $pattern,
             'reset' => ResetPolicy::fromConfig($raw['reset'] ?? null),
             'gap_free' => (bool) ($raw['gap_free'] ?? true),
         ];

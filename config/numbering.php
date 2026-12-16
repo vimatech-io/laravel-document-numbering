@@ -55,7 +55,8 @@ return [
     |                {YY}     2-digit year   (26)
     |                {MM}     2-digit month  (06)
     |                {seq:n}  zero-padded sequence, n digits ({seq:5} -> 00042)
-    |              Everything else is treated as literal text.
+    |              Everything else is treated as literal text. The pattern
+    |              must contain a {seq:n} token.
     |
     |  - reset:    when the sequence restarts at 1:
     |                ResetPolicy::Yearly   -> per calendar year

@@ -21,9 +21,14 @@ it('supports the 2-digit year and month tokens', function (): void {
         ->toBe('CN-2606-0007');
 });
 
-it('keeps literal text verbatim and supports no tokens at all', function (): void {
-    expect($this->compiler->compile('FIXED', 1, $this->at))->toBe('FIXED');
+it('keeps literal text around the tokens verbatim', function (): void {
+    expect($this->compiler->compile('No. {seq:2} / A', 1, $this->at))->toBe('No. 01 / A');
 });
+
+it('refuses a pattern without a sequence token, which would number every document the same', function (string $pattern): void {
+    expect(fn () => $this->compiler->validate($pattern))
+        ->toThrow(InvalidPattern::class, '{seq:n}');
+})->with(['FIXED', 'INV-{YYYY}', '']);
 
 it('does not truncate a sequence longer than its padding', function (): void {
     expect($this->compiler->compile('{seq:3}', 12345, $this->at))->toBe('12345');

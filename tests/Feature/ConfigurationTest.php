@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Vimatech\DocumentNumbering\Exceptions\InvalidConfiguration;
+use Vimatech\DocumentNumbering\Exceptions\InvalidPattern;
 use Vimatech\DocumentNumbering\Facades\Numbering;
 
 it('refuses a misspelled reset policy with a numbering exception', function (): void {
@@ -31,3 +32,15 @@ it('treats a missing reset policy as never', function (): void {
 
     expect(Numbering::for('acme', 'invoice')->next())->toEndWith('-00002');
 });
+
+it('refuses to allocate for a type whose pattern has no sequence token', function (): void {
+    config()->set('numbering.types.invoice.pattern', 'INV-{YYYY}');
+
+    Numbering::for('acme', 'invoice')->next();
+})->throws(InvalidPattern::class, '{seq:n}');
+
+it('refuses to allocate for a type with no pattern', function (): void {
+    config()->set('numbering.types.invoice', ['reset' => 'yearly']);
+
+    Numbering::for('acme', 'invoice')->next();
+})->throws(InvalidPattern::class, 'invoice');

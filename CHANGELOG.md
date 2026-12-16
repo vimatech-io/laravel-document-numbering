@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A type whose pattern has no `{seq:n}` token, or that has no pattern at all, is now refused with `InvalidPattern`** by `next()`, `peek()` and `hasEverAllocated()`, and by `PatternCompiler::validate()`. Such a type gave every document the same number (`INV-{YYYY}` produced `INV-2026` for every invoice of the year; a missing pattern produced an empty string). If your configuration has one, it was already producing duplicates: add a `{seq:n}` token before upgrading.
+
 ### Fixed
 
 - An unknown `reset` value (`'yealy'`) now throws `InvalidConfiguration`, a `NumberingException`, naming the value. It used to escape as a raw `ValueError`. A `reset` that is neither a `ResetPolicy` case nor a string (`true`, `1`) used to fall back silently to `never`, disabling the period reset; it now throws too. A missing `reset` still means `never`.

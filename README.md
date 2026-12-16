@@ -126,6 +126,10 @@ return [
 Everything outside a token is literal text. A sequence longer than its padding
 is **not** truncated (`{seq:3}` with value `12345` → `12345`).
 
+Every pattern must contain a `{seq:n}` token. A type without a pattern, or with
+a pattern that has no `{seq:n}`, would give every document the same number, so
+it is refused with `InvalidPattern`.
+
 ### Reset policies
 
 The reset policy decides when the counter restarts at `1`, by computing a
@@ -210,9 +214,10 @@ configuration before doing anything else, so each of the three can throw:
 | Exception | Raised when |
 | --- | --- |
 | `UnknownDocumentType` | the type is absent from `numbering.types` |
-| `InvalidPattern` | the type's `pattern` uses a token the compiler does not know |
+| `InvalidPattern` | the type has no `pattern`, its `pattern` has no `{seq:n}` token, or it uses a token the compiler does not know |
+| `InvalidConfiguration` | the type's `reset` is not a `ResetPolicy` case nor one of `never`, `yearly`, `monthly` |
 
-Both report a configuration the package cannot work with, and neither is
+Each reports a configuration the package cannot work with, and neither is
 recoverable where it is raised: the fix is in `config/numbering.php` or in the
 type name the caller passed, not in the calling code path.
 

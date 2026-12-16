@@ -27,6 +27,8 @@ final class PatternCompiler
      */
     private const TOKEN = '/\{([^}]*)\}/';
 
+    private const SEQUENCE = '/^seq:(\d+)$/';
+
     public function compile(string $pattern, int $sequence, DateTimeInterface $at): string
     {
         $result = preg_replace_callback(
@@ -42,24 +44,22 @@ final class PatternCompiler
         return $result ?? $pattern;
     }
 
-    /**
-     * Validate that a pattern only uses known tokens. Useful for failing fast
-     * at boot or in tests rather than at allocation time.
-     */
     public function validate(string $pattern): void
     {
-        if (preg_match_all(self::TOKEN, $pattern, $matches) === 0) {
-            return;
-        }
+        preg_match_all(self::TOKEN, $pattern, $matches);
 
         foreach ($matches[1] as $body) {
             $this->assertKnown($pattern, $body);
+        }
+
+        if (preg_grep(self::SEQUENCE, $matches[1]) === []) {
+            throw InvalidPattern::withoutSequence($pattern);
         }
     }
 
     private function render(string $pattern, string $body, int $sequence, DateTimeInterface $at): string
     {
-        if (preg_match('/^seq:(\d+)$/', $body, $m) === 1) {
+        if (preg_match(self::SEQUENCE, $body, $m) === 1) {
             return str_pad((string) $sequence, (int) $m[1], '0', STR_PAD_LEFT);
         }
 
@@ -76,7 +76,7 @@ final class PatternCompiler
         $known = $body === 'YYYY'
             || $body === 'YY'
             || $body === 'MM'
-            || preg_match('/^seq:(\d+)$/', $body) === 1;
+            || preg_match(self::SEQUENCE, $body) === 1;
 
         if (! $known) {
             throw InvalidPattern::unknownToken($pattern, '{'.$body.'}');

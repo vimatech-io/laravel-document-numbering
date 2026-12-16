@@ -14,4 +14,20 @@ final class InvalidPattern extends NumberingException
             $token,
         ));
     }
+
+    public static function withoutSequence(string $pattern): self
+    {
+        return new self(sprintf(
+            'Pattern [%s] has no {seq:n} token, so every document would receive the same number.',
+            $pattern,
+        ));
+    }
+
+    public static function missing(string $type): self
+    {
+        return new self(sprintf(
+            'Document type [%s] has no pattern. Set a string "pattern" containing a {seq:n} token.',
+            $type,
+        ));
+    }
 }
