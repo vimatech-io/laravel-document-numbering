@@ -217,7 +217,7 @@ configuration before doing anything else, so each of the three can throw:
 | `InvalidPattern` | the type has no `pattern`, its `pattern` has no `{seq:n}` token, or it uses a token the compiler does not know |
 | `InvalidConfiguration` | the type's `reset` is not a `ResetPolicy` case nor one of `never`, `yearly`, `monthly` |
 
-Each reports a configuration the package cannot work with, and neither is
+Each reports a configuration the package cannot work with, and none is
 recoverable where it is raised: the fix is in `config/numbering.php` or in the
 type name the caller passed, not in the calling code path.
 
