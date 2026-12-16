@@ -57,15 +57,12 @@ function failUpserts(QueryException $error, int $from = 1): void
     });
 }
 
-it('reports a lock timeout the framework does not recognise as SequenceLocked', function (array $errorInfo): void {
-    failUpserts(databaseError($errorInfo));
+it('reports a PostgreSQL lock timeout, which the framework does not recognise, as SequenceLocked', function (): void {
+    failUpserts(databaseError(['55P03', 7, 'ERROR:  canceling statement due to lock timeout']));
 
     expect(fn () => Numbering::for('acme', 'invoice')->next())
-        ->toThrow(SequenceLocked::class, $errorInfo[2]);
-})->with([
-    'PostgreSQL lock_timeout' => [['55P03', 7, 'ERROR:  canceling statement due to lock timeout']],
-    'SQL Server lock timeout' => [['HY000', 1222, 'Lock request time out period exceeded.']],
-]);
+        ->toThrow(SequenceLocked::class, 'lock timeout');
+});
 
 it('names the failure without guessing its cause when it is not a lock failure', function (): void {
     failUpserts(databaseError(['HY000', 2006, 'MySQL server has gone away']));

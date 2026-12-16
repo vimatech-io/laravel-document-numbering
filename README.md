@@ -66,6 +66,7 @@ never happen.
 
 - PHP 8.3+
 - Laravel 12 or 13
+- MySQL, MariaDB, PostgreSQL or SQLite (SQL Server is not supported)
 
 ## Installation
 
@@ -469,12 +470,14 @@ request-scoped state in long-lived listeners.
 - **SQLite**: write transactions lock the database file, which serialises
   writers and provides the same guarantees with coarser granularity. Great for
   tests and small single-writer apps.
+- **SQL Server**: not supported and never tested. Laravel compiles the upsert
+  to a `MERGE` without `HOLDLOCK`, which does not stop two first allocations
+  of a new sequence from colliding on the unique index.
 
 A lock wait timeout is retried by `next()` when it opened the transaction
 itself: up to `lock_attempts` times on MySQL and MariaDB (each attempt can wait
 `innodb_lock_wait_timeout`, 50 seconds by default), but not on PostgreSQL
-(`lock_timeout`) or SQL Server, which Laravel does not treat as a concurrency
-error. Inside your transaction it is never retried by the package.
+(`lock_timeout`), which Laravel does not treat as a concurrency error. Inside your transaction it is never retried by the package.
 
 **What the test suite establishes, and what it does not.** Allocation goes
 through Laravel's query builder and contains no engine-specific SQL, so the same
@@ -488,7 +491,7 @@ MySQL 8.4 and PostgreSQL 17.
 
 If the database aborts a statement while waiting for the lock (a deadlock, or a
 lock timeout: MySQL's `innodb_lock_wait_timeout`, PostgreSQL's `lock_timeout`,
-SQL Server's lock timeout, SQLite's busy timeout), a
+SQLite's busy timeout), a
 `Vimatech\DocumentNumbering\Exceptions\SequenceLocked` exception is thrown and
 the transaction is rolled back: no number is consumed.
 This holds inside your own transaction too, where a deadlock or a

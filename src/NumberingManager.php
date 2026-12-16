@@ -211,15 +211,13 @@ final class NumberingManager
     }
 
     /**
-     * Laravel's detector misses the lock timeouts that do not abort the transaction:
-     * PostgreSQL's lock_timeout (SQLSTATE 55P03) and SQL Server's error 1222.
+     * Laravel's concurrency error detector does not list PostgreSQL's lock_timeout (SQLSTATE 55P03).
      */
     private function causedByLockFailure(PDOException $e): bool
     {
         return $e instanceof DeadlockException
             || $this->causedByConcurrencyError($e)
-            || $e->getCode() === '55P03'
-            || ($e->errorInfo[1] ?? null) === 1222;
+            || $e->getCode() === '55P03';
     }
 
     /**
