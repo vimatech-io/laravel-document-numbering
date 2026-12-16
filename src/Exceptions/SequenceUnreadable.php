@@ -16,9 +16,7 @@ final class SequenceUnreadable extends NumberingException
     ) {
         parent::__construct(
             sprintf(
-                'The sequence row for scope [%s], type [%s], period [%s] could not be written or read back. '
-                .'Check that the numbering table exists, matches the published migration and has no column '
-                .'the package does not populate. %s',
+                'The sequence row for scope [%s], type [%s], period [%s] could not be written or read back. %s',
                 $scope,
                 $type,
                 $periodKey,

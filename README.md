@@ -440,17 +440,20 @@ through `NUMBERING_TEST_DRIVER` (see [CONTRIBUTING](CONTRIBUTING.md)), it
 exercises the row lock itself. Continuous integration currently runs it on
 SQLite only.
 
-If the database aborts a statement while waiting for the lock (lock-wait
-timeout or deadlock), a `Vimatech\DocumentNumbering\Exceptions\SequenceLocked`
-exception is thrown and the transaction is rolled back: no number is consumed.
+If the database aborts a statement while waiting for the lock (a deadlock, or a
+lock timeout: MySQL's `innodb_lock_wait_timeout`, PostgreSQL's `lock_timeout`,
+SQL Server's lock timeout, SQLite's busy timeout), a
+`Vimatech\DocumentNumbering\Exceptions\SequenceLocked` exception is thrown and
+the transaction is rolled back: no number is consumed.
 This holds inside your own transaction too. There, a deadlock on MySQL rolls
 back your whole transaction, not only the allocation; `SequenceLocked` carries
 the database's message, so `DB::transaction($callback, $attempts)` recognises
 it and retries your callback.
 
 Any other database failure during allocation (a missing table, a column the
-package does not populate) throws `SequenceUnreadable`, with the database error
-as its previous exception. An exception thrown by a `NumberAllocated` listener
+package does not populate, a lost connection) throws `SequenceUnreadable`, with
+the database error in its message and as its previous exception. So does a
+counter row whose `last_value` holds no number, rather than restarting it at 1. An exception thrown by a `NumberAllocated` listener
 reaches you unchanged.
 
 ## Events

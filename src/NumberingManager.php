@@ -25,9 +25,11 @@ use Vimatech\DocumentNumbering\Support\PatternCompiler;
  * Allocates sequential, concurrency-safe document numbers.
  *
  * Each (scope, type, period) tuple owns one counter row. Allocation runs in a
- * transaction and locks that row with `lockForUpdate()`, so concurrent callers
- * serialise on the row rather than racing the counter. For gap-free types the
- * allocation joins the caller's transaction, so a rollback releases the number.
+ * transaction that opens with an upsert taking that row's exclusive lock, so
+ * concurrent callers serialise on the row rather than racing the counter. When
+ * the caller has a transaction open on the numbering connection, allocation
+ * joins it, whatever the type's gap_free setting, so a rollback releases the
+ * number.
  *
  * The manager holds no mutable state: configuration is read from the config
  * repository on demand and the connection is resolved per call. That keeps it
@@ -73,26 +75,30 @@ final class NumberingManager
 
         // Captured by reference: transaction()'s return type varies across framework versions.
         $number = '';
+        /** @var bool $dispatching written by reference inside the closure */
+        $dispatching = false;
 
-        $allocate = function () use (&$number, $connection, $scope, $type, $periodKey, $config, $at): void {
-            $number = '';
+        $allocate = function () use (&$number, &$dispatching, $connection, $scope, $type, $periodKey, $config, $at): void {
+            // Reset on every attempt: a listener that failed on a retried attempt must not mark the next one.
+            $dispatching = false;
             $sequence = $this->increment($connection, $scope, $type, $periodKey);
             $number = $this->compiler->compile($config['pattern'], $sequence, $at);
 
+            $dispatching = true;
             $this->events->dispatch(
                 new NumberAllocated($scope, $type, $periodKey, $sequence, $number),
             );
+            $dispatching = false;
         };
 
         try {
             $connection->transaction($allocate, $this->lockAttempts());
         } catch (PDOException $e) {
-            // Raised by a NumberAllocated listener, after the allocation itself succeeded.
-            if ($number !== '') {
+            if ($dispatching) {
                 throw $e;
             }
 
-            throw $this->causedByConcurrencyError($e)
+            throw $this->causedByLockFailure($e)
                 ? new SequenceLocked($scope, $type, $periodKey, $e)
                 : new SequenceUnreadable($scope, $type, $periodKey, $e);
         }
@@ -221,6 +227,7 @@ final class NumberingManager
 
         $value = (clone $row)->lockForUpdate()->value('last_value');
 
+        // A NULL counter (a nullable column, a hand edit) must not restart at 1 and reissue numbers.
         if (! is_numeric($value)) {
             throw new SequenceUnreadable($scope, $type, $periodKey);
         }
@@ -229,6 +236,17 @@ final class NumberingManager
         $row->update(['last_value' => $sequence, 'updated_at' => $now]);
 
         return $sequence;
+    }
+
+    /**
+     * Laravel's detector misses the lock timeouts that do not abort the transaction:
+     * PostgreSQL's lock_timeout (SQLSTATE 55P03) and SQL Server's error 1222.
+     */
+    private function causedByLockFailure(PDOException $e): bool
+    {
+        return $this->causedByConcurrencyError($e)
+            || $e->getCode() === '55P03'
+            || ($e->errorInfo[1] ?? null) === 1222;
     }
 
     private function toSequence(mixed $value): int
