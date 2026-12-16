@@ -445,16 +445,36 @@ lock timeout: MySQL's `innodb_lock_wait_timeout`, PostgreSQL's `lock_timeout`,
 SQL Server's lock timeout, SQLite's busy timeout), a
 `Vimatech\DocumentNumbering\Exceptions\SequenceLocked` exception is thrown and
 the transaction is rolled back: no number is consumed.
-This holds inside your own transaction too. There, a deadlock on MySQL rolls
-back your whole transaction, not only the allocation; `SequenceLocked` carries
-the database's message, so `DB::transaction($callback, $attempts)` recognises
-it and retries your callback.
+This holds inside your own transaction too, where a deadlock or a
+serialization failure rolls back your whole transaction, not only the
+allocation. `SequenceLocked` carries the database's message, so
+`DB::transaction($callback, $attempts)` recognises a MySQL, MariaDB or
+PostgreSQL deadlock and retries your callback. It does not recognise a
+PostgreSQL serialization failure (SQLSTATE `40001`), which every concurrent
+allocation in the same sequence but one raises when your transaction runs at
+`REPEATABLE READ` or `SERIALIZABLE`; Laravel does not recognise it either once
+it is raised in a nested transaction. At those isolation levels, retry on
+`SequenceLocked` yourself, and expect to need many attempts under contention:
+
+```php
+use Vimatech\DocumentNumbering\Exceptions\SequenceLocked;
+
+retry(30, fn () => DB::transaction(function () {
+    // allocate and write the document
+}), fn (int $attempt) => random_int(1, 10) * $attempt, when: fn ($e) => $e instanceof SequenceLocked);
+```
+
+Measured on PostgreSQL 17 with 8 processes allocating 800 numbers in one
+sequence: at `READ COMMITTED` (PostgreSQL's default), `DB::transaction($cb, 3)`
+completed all 800; at `REPEATABLE READ` and `SERIALIZABLE`, 10 attempts
+completed about 775 and 30 attempts completed all 800.
 
 Any other database failure during allocation (a missing table, a column the
 package does not populate, a lost connection) throws `SequenceUnreadable`, with
 the database error in its message and as its previous exception. So does a
-counter row whose `last_value` holds no number, rather than restarting it at 1. An exception thrown by a `NumberAllocated` listener
-reaches you unchanged.
+counter row whose `last_value` holds no number, rather than restarting it at 1.
+An exception thrown by a `NumberAllocated` listener reaches you unchanged; see
+[Events](#events) for what happens to the number.
 
 ## Events
 
@@ -493,8 +513,18 @@ final class SendInvoiceNumberToAccounting implements ShouldHandleEventsAfterComm
 }
 ```
 
-An exception thrown by a listener rolls the allocation back and reaches the
-caller unchanged.
+An exception thrown by a listener reaches the caller unchanged. What happens to
+the number depends on when the listener runs:
+
+- A listener run during the dispatch fails inside the allocating transaction,
+  so the allocation is rolled back and the number is released.
+- A listener deferred with `ShouldHandleEventsAfterCommit` runs after the
+  allocating transaction has committed. When it fails, the number is committed
+  and consumed, but its exception replaces the return value: called outside a
+  transaction, `next()` throws it; called inside yours, your
+  `DB::transaction()` throws it after committing. On a gap-free type the
+  number is then missing from your documents unless you recover it, so keep
+  such listeners from throwing (queue the work instead).
 
 ## Testing
 

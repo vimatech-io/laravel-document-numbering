@@ -10,6 +10,7 @@ use Vimatech\DocumentNumbering\Events\NumberAllocated;
 use Vimatech\DocumentNumbering\Exceptions\SequenceLocked;
 use Vimatech\DocumentNumbering\Exceptions\SequenceUnreadable;
 use Vimatech\DocumentNumbering\Facades\Numbering;
+use Vimatech\DocumentNumbering\Tests\Fixtures\FailingAfterCommitListener;
 
 beforeEach(function (): void {
     config()->set('numbering.lock_attempts', 1);
@@ -106,3 +107,24 @@ it('does not let a listener failure on one attempt disguise a lock failure on th
         ->toThrow(SequenceLocked::class, 'lock timeout');
     expect($listenerCalls)->toBe(1);
 });
+
+it('reports a serialization failure inside a caller transaction as SequenceLocked', function (): void {
+    failUpserts(databaseError(['40001', 7, 'ERROR:  could not serialize access due to concurrent update']));
+
+    expect(fn () => DB::transaction(fn () => Numbering::for('acme', 'invoice')->next()))
+        ->toThrow(SequenceLocked::class, 'could not serialize access');
+});
+
+it('lets an after-commit listener failure through unchanged, with the number consumed', function (bool $insideCallerTransaction): void {
+    Event::listen(NumberAllocated::class, FailingAfterCommitListener::class);
+
+    $allocate = fn () => Numbering::for('acme', 'invoice')->next();
+
+    expect(fn () => $insideCallerTransaction ? DB::transaction($allocate) : $allocate())
+        ->toThrow(QueryException::class, 'table_that_does_not_exist');
+
+    expect(Numbering::for('acme', 'invoice')->peek())->toEndWith('-00002');
+})->with([
+    'standalone' => false,
+    'inside a caller transaction' => true,
+]);
