@@ -453,8 +453,9 @@ reaches you unchanged.
 
 ## Events
 
-`Vimatech\DocumentNumbering\Events\NumberAllocated` is dispatched after each
-allocation:
+`Vimatech\DocumentNumbering\Events\NumberAllocated` is dispatched as soon as a
+number is allocated, inside the allocating transaction and **before it
+commits**:
 
 ```php
 final class NumberAllocated
@@ -467,8 +468,28 @@ final class NumberAllocated
 }
 ```
 
-For gap-free types this fires inside the caller's transaction, so a rollback
-also discards anything a listener did transactionally.
+When you allocate inside your own transaction, whatever the type's `gap_free`
+setting, the event fires before your commit. A rollback then discards what a
+listener wrote in that transaction, but not what it did elsewhere: an email
+sent, a webhook called or a cache entry written by a listener carries a number
+that will be issued again to the next document.
+
+A listener with effects outside the database should run after commit. Have it
+implement `Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit`: Laravel
+then defers it until the outermost transaction commits and drops it on
+rollback.
+
+```php
+use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
+
+final class SendInvoiceNumberToAccounting implements ShouldHandleEventsAfterCommit
+{
+    public function handle(NumberAllocated $event): void { /* ... */ }
+}
+```
+
+An exception thrown by a listener rolls the allocation back and reaches the
+caller unchanged.
 
 ## Testing
 

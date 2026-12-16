@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Documentation: `NumberAllocated` is dispatched before the allocating transaction commits, for every type. The README said it was dispatched "after each allocation", and the event's docblock limited the in-transaction dispatch to gap-free types. A listener that sends an email or calls a webhook could therefore announce a number that a rollback later reissued. The README now says so and shows how to defer such a listener with `ShouldHandleEventsAfterCommit`. No behaviour changed.
+
 ### Added
 
 - `numbering.require_period_in_pattern` (default `false`). When `true`, a type whose pattern does not carry its reset period is refused with `InvalidPattern`: a yearly reset needs `{YYYY}` or `{YY}`, a monthly reset a year token and `{MM}`. Without them the counter restarts at 1 and repeats numbers already issued (`F-{seq:4}` with a yearly reset issues `F-0001` every January). It is opt-in so that existing configurations keep working; check yours before turning it on.
