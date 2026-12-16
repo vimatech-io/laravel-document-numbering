@@ -22,6 +22,7 @@ use Vimatech\DocumentNumbering\Enums\ResetPolicy;
 use Vimatech\DocumentNumbering\Events\NumberAllocated;
 use Vimatech\DocumentNumbering\Exceptions\InvalidConfiguration;
 use Vimatech\DocumentNumbering\Exceptions\InvalidPattern;
+use Vimatech\DocumentNumbering\Exceptions\InvalidSequenceKey;
 use Vimatech\DocumentNumbering\Exceptions\SequenceLocked;
 use Vimatech\DocumentNumbering\Exceptions\SequenceUnreadable;
 use Vimatech\DocumentNumbering\Exceptions\UnknownDocumentType;
@@ -38,6 +39,12 @@ final class NumberingManager
     use DetectsConcurrencyErrors;
 
     private const DEFAULT_LOCK_ATTEMPTS = 5;
+
+    /**
+     * The published migration's string length. Checked here because SQLite never enforces it and
+     * MySQL outside strict mode truncates, merging two long scopes into one counter.
+     */
+    private const MAX_KEY_LENGTH = 255;
 
     public function __construct(
         private readonly ConnectionResolverInterface $resolver,
@@ -57,6 +64,7 @@ final class NumberingManager
     public function next(string $scope, string $type, ?DateTimeInterface $at = null): string
     {
         $config = $this->configFor($type);
+        $this->guardKey($scope, $type);
         $at ??= CarbonImmutable::now();
         $periodKey = $config['reset']->periodKey($at);
         $connection = $this->connection();
@@ -104,6 +112,7 @@ final class NumberingManager
     public function peek(string $scope, string $type, ?DateTimeInterface $at = null): string
     {
         $config = $this->configFor($type);
+        $this->guardKey($scope, $type);
         $at ??= CarbonImmutable::now();
         $periodKey = $config['reset']->periodKey($at);
 
@@ -125,6 +134,7 @@ final class NumberingManager
     {
         // Refuses an unknown type: a typo must not report an unused sequence.
         $this->configFor($type);
+        $this->guardKey($scope, $type);
 
         return $this->rows($this->connection())
             ->where('scope', $scope)
@@ -175,6 +185,15 @@ final class NumberingManager
             'reset' => $reset,
             'gap_free' => $this->boolean("numbering.types.{$type}.gap_free", $raw['gap_free'] ?? null, true),
         ];
+    }
+
+    private function guardKey(string $scope, string $type): void
+    {
+        foreach (['Scope' => $scope, 'Document type' => $type] as $label => $value) {
+            if (mb_strlen($value) > self::MAX_KEY_LENGTH) {
+                throw InvalidSequenceKey::tooLong($label, $value, self::MAX_KEY_LENGTH);
+            }
+        }
     }
 
     /**
