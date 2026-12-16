@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Concurrent allocations deadlocked on MySQL (InnoDB).** Allocation created the counter row with `insertOrIgnore`, which takes a shared lock on an existing key, then upgraded it with `SELECT ... FOR UPDATE`; two transactions holding the shared lock deadlocked each other. Measured with 8 processes and 200 allocations: 37 failed with `SequenceLocked` when called standalone, 145 failed inside a caller's transaction. Allocation now opens with an upsert that takes the exclusive lock directly, whether it inserts the row or finds it. The same measurement, and 800 allocations over 16 processes and 4 scopes, now completes with no failure, no duplicate and no gap on MySQL 8.4 and PostgreSQL 17. On MySQL and PostgreSQL each allocation consumes a value of the table's auto-increment `id`; the `id` column is not the document number and nothing reads it.
+- A lock failure inside the caller's transaction now throws `SequenceLocked`, as documented, instead of a raw `Illuminate\Database\DeadlockException`. Its message keeps the database's own, so a caller's `DB::transaction($callback, $attempts)` still recognises the deadlock and retries.
+- A database failure that is not a lock failure (a missing table, for instance) is no longer reported as `SequenceLocked` ("Could not acquire a lock"). It throws `SequenceUnreadable`, with the database error as its previous exception. An exception thrown by a `NumberAllocated` listener is no longer wrapped at all.
+
 ### Changed
 
 - **A type whose pattern has no `{seq:n}` token, or that has no pattern at all, is now refused with `InvalidPattern`** by `next()`, `peek()` and `hasEverAllocated()`, and by `PatternCompiler::validate()`. Such a type gave every document the same number (`INV-{YYYY}` produced `INV-2026` for every invoice of the year; a missing pattern produced an empty string). If your configuration has one, it was already producing duplicates: add a `{seq:n}` token before upgrading.

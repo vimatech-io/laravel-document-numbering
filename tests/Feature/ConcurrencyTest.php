@@ -9,34 +9,42 @@ use Illuminate\Support\Facades\Schema;
 use Vimatech\DocumentNumbering\Facades\Numbering;
 
 beforeEach(function (): void {
-    // Forking requires a real, shared database file (not :memory:), so this
-    // test runs against its own SQLite connection with a generous busy timeout
-    // and WAL journalling for better writer concurrency.
-    $this->dbPath = sys_get_temp_dir().DIRECTORY_SEPARATOR.'vimatech-concurrency-'.getmypid().'.sqlite';
+    $driver = getenv('NUMBERING_TEST_DRIVER') ?: 'sqlite';
 
-    foreach ([$this->dbPath, $this->dbPath.'-wal', $this->dbPath.'-shm'] as $file) {
-        if (file_exists($file)) {
-            @unlink($file);
-        }
+    if ($driver === 'sqlite') {
+        // Forked workers need a shared file, not :memory:.
+        $this->dbPath = sys_get_temp_dir().DIRECTORY_SEPARATOR.'vimatech-concurrency-'.getmypid().'.sqlite';
+        removeSqliteFiles($this->dbPath);
+        touch($this->dbPath);
+
+        $connection = [
+            'driver' => 'sqlite',
+            'database' => $this->dbPath,
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+            'busy_timeout' => 10000,
+            'journal_mode' => 'wal',
+            'synchronous' => 'normal',
+        ];
+    } else {
+        $connection = [
+            'driver' => $driver,
+            'host' => getenv('NUMBERING_TEST_HOST') ?: '127.0.0.1',
+            'port' => getenv('NUMBERING_TEST_PORT') ?: null,
+            'database' => getenv('NUMBERING_TEST_DATABASE') ?: 'numbering',
+            'username' => getenv('NUMBERING_TEST_USERNAME') ?: 'root',
+            'password' => getenv('NUMBERING_TEST_PASSWORD') ?: '',
+            'charset' => $driver === 'mysql' ? 'utf8mb4' : 'utf8',
+            'prefix' => '',
+        ];
     }
-    touch($this->dbPath);
 
-    config()->set('database.connections.concurrency', [
-        'driver' => 'sqlite',
-        'database' => $this->dbPath,
-        'prefix' => '',
-        'foreign_key_constraints' => true,
-        'busy_timeout' => 10000,
-        'journal_mode' => 'wal',
-        'synchronous' => 'normal',
-    ]);
+    config()->set('database.connections.concurrency', $connection);
     config()->set('database.default', 'concurrency');
-    // The manager reads its connection from config on demand, so the existing
-    // singleton picks this up without being rebuilt. This is the same property that
-    // makes it safe under worker mode.
     config()->set('numbering.connection', 'concurrency');
 
     DB::purge('concurrency');
+    Schema::connection('concurrency')->dropIfExists('allocated_numbers');
     Artisan::call('migrate:fresh', [
         '--database' => 'concurrency',
         '--path' => realpath(__DIR__.'/../../database/migrations'),
@@ -49,14 +57,21 @@ beforeEach(function (): void {
 });
 
 afterEach(function (): void {
-    foreach ([$this->dbPath, $this->dbPath.'-wal', $this->dbPath.'-shm'] as $file) {
+    if (isset($this->dbPath)) {
+        removeSqliteFiles($this->dbPath);
+    }
+});
+
+function removeSqliteFiles(string $path): void
+{
+    foreach ([$path, $path.'-wal', $path.'-shm'] as $file) {
         if (file_exists($file)) {
             @unlink($file);
         }
     }
-});
+}
 
-it('allocates with no gaps and no duplicates under concurrent processes', function (): void {
+it('allocates with no gaps and no duplicates under concurrent processes', function (bool $insideCallerTransaction): void {
     if (! function_exists('pcntl_fork')) {
         $this->markTestSkipped('The pcntl extension is required for the concurrency test.');
     }
@@ -65,8 +80,7 @@ it('allocates with no gaps and no duplicates under concurrent processes', functi
     $perWorker = 25;
     $total = $workers * $perWorker;
 
-    // Children inherit the parent PDO handle; closing it forces each process
-    // to open its own connection to the shared SQLite file.
+    // Children must open their own connection rather than share the parent's handle.
     DB::disconnect('concurrency');
 
     $pids = [];
@@ -79,20 +93,24 @@ it('allocates with no gaps and no duplicates under concurrent processes', functi
         }
 
         if ($pid === 0) {
-            // Child: allocate numbers and record each one, then exit.
             try {
                 DB::reconnect('concurrency');
+                $db = DB::connection('concurrency');
 
                 for ($i = 0; $i < $perWorker; $i++) {
-                    $number = Numbering::for('acme', 'invoice')->next();
-                    DB::connection('concurrency')->table('allocated_numbers')->insert(['value' => $number]);
+                    $allocate = function () use ($db): void {
+                        $db->table('allocated_numbers')->insert([
+                            'value' => Numbering::for('acme', 'invoice')->next(),
+                        ]);
+                    };
+
+                    $insideCallerTransaction ? $db->transaction($allocate) : $allocate();
                 }
 
                 DB::disconnect('concurrency');
                 exit(0);
-            } catch (Throwable) {
-                // A non-zero exit signals the failure to the parent, which
-                // asserts that every worker completed cleanly.
+            } catch (Throwable $e) {
+                fwrite(STDERR, $e::class.': '.$e->getMessage().PHP_EOL);
                 exit(1);
             }
         }
@@ -112,11 +130,9 @@ it('allocates with no gaps and no duplicates under concurrent processes', functi
 
     $values = DB::connection('concurrency')->table('allocated_numbers')->pluck('value');
 
-    // Exactly one row per allocation, all distinct: no duplicates.
     expect($values)->toHaveCount($total);
     expect($values->unique()->values())->toHaveCount($total);
 
-    // The emitted sequence numbers cover 1..N with no gaps.
     $sequences = $values
         ->map(fn (string $value): int => (int) substr($value, -5))
         ->sort()
@@ -125,7 +141,9 @@ it('allocates with no gaps and no duplicates under concurrent processes', functi
 
     expect($sequences)->toBe(range(1, $total));
 
-    // And the stored counter matches the number of allocations.
     expect((int) DB::connection('concurrency')->table('document_number_sequences')->value('last_value'))
         ->toBe($total);
-});
+})->with([
+    'standalone' => false,
+    'inside a caller transaction' => true,
+]);

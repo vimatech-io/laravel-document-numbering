@@ -16,14 +16,18 @@ composer install
 composer test
 ```
 
-The suite runs on SQLite, where `lockForUpdate()` compiles to an empty string,
-so the row lock in `NumberingManager` is not covered.
+The suite runs on SQLite. The concurrency test can also run against MySQL or
+PostgreSQL, where it exercises the row lock that SQLite does not have:
 
-Adding a second connection that holds the row does not cover it either: the
-`insertOrIgnore` preceding the locking read takes a conflicting lock first, so
-the allocation times out on the insert and the test passes unchanged with
-`lockForUpdate()` removed. A test that covers the lock has to reach the locking
-read.
+```bash
+NUMBERING_TEST_DRIVER=mysql NUMBERING_TEST_PORT=3306 NUMBERING_TEST_DATABASE=numbering \
+NUMBERING_TEST_USERNAME=root NUMBERING_TEST_PASSWORD=secret \
+vendor/bin/pest tests/Feature/ConcurrencyTest.php
+```
+
+`NUMBERING_TEST_DRIVER` accepts `mysql` or `pgsql`; `NUMBERING_TEST_HOST`
+defaults to `127.0.0.1`. The test drops and recreates its tables, so point it
+at a throwaway database.
 
 ## Code Style
 

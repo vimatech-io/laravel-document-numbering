@@ -10,8 +10,9 @@ use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\ConnectionResolverInterface;
+use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Database\QueryException;
+use PDOException;
 use Vimatech\DocumentNumbering\Enums\ResetPolicy;
 use Vimatech\DocumentNumbering\Events\NumberAllocated;
 use Vimatech\DocumentNumbering\Exceptions\InvalidPattern;
@@ -37,6 +38,8 @@ use Vimatech\DocumentNumbering\Support\PatternCompiler;
  */
 final class NumberingManager
 {
+    use DetectsConcurrencyErrors;
+
     /**
      * Fallback retry count when none is configured (see numbering.lock_attempts).
      */
@@ -67,23 +70,12 @@ final class NumberingManager
         $periodKey = $config['reset']->periodKey($at);
         $connection = $this->connection();
 
-        // The formatted number is captured by reference rather than returned
-        // through transaction(), whose declared return type varies between
-        // framework/analyser versions. This keeps next() strictly typed.
+        // Captured by reference: transaction()'s return type varies across framework versions.
         $number = '';
 
         $allocate = function () use (&$number, $connection, $scope, $type, $periodKey, $config, $at): void {
-            $sequence = $this->lockCurrentValue($connection, $scope, $type, $periodKey, $at) + 1;
-
-            $this->rows($connection)
-                ->where('scope', $scope)
-                ->where('type', $type)
-                ->where('period_key', $periodKey)
-                ->update([
-                    'last_value' => $sequence,
-                    'updated_at' => $at,
-                ]);
-
+            $number = '';
+            $sequence = $this->increment($connection, $scope, $type, $periodKey);
             $number = $this->compiler->compile($config['pattern'], $sequence, $at);
 
             $this->events->dispatch(
@@ -91,16 +83,17 @@ final class NumberingManager
             );
         };
 
-        // Connection::transaction() reuses the active transaction when one is
-        // present (so for gap-free types the row lock is held until the
-        // caller's commit) and otherwise opens a fresh one. The attempt count
-        // lets the framework retry the whole transaction on a deadlock or
-        // "database is locked" error, which is only effective when we own the outer
-        // transaction; nested calls run exactly once.
         try {
             $connection->transaction($allocate, $this->lockAttempts());
-        } catch (QueryException $e) {
-            throw new SequenceLocked($scope, $type, $periodKey, $e);
+        } catch (PDOException $e) {
+            // Raised by a NumberAllocated listener, after the allocation itself succeeded.
+            if ($number !== '') {
+                throw $e;
+            }
+
+            throw $this->causedByConcurrencyError($e)
+                ? new SequenceLocked($scope, $type, $periodKey, $e)
+                : new SequenceUnreadable($scope, $type, $periodKey, $e);
         }
 
         return $number;
@@ -186,45 +179,41 @@ final class NumberingManager
     }
 
     /**
-     * Ensure the counter row exists, then lock it and return its current value.
-     *
-     * The "ensure the row exists" insert runs first and is a no-op when the
-     * row is already there. Doing a write before the locking read means the
-     * transaction acquires its write lock up front, which avoids the classic
-     * SQLite read-then-upgrade deadlock and lets the unique index absorb the
-     * insert race between concurrent first-allocations harmlessly.
+     * The upsert takes the row's exclusive lock in one statement, whether it inserts or conflicts.
+     * Do not replace it with insertOrIgnore: its shared lock on an existing key, upgraded by the
+     * locking read, deadlocks concurrent callers on InnoDB.
      */
-    private function lockCurrentValue(
-        ConnectionInterface $connection,
-        string $scope,
-        string $type,
-        string $periodKey,
-        DateTimeInterface $at,
-    ): int {
-        $this->rows($connection)->insertOrIgnore([
-            'scope' => $scope,
-            'type' => $type,
-            'period_key' => $periodKey,
-            'last_value' => 0,
-            'created_at' => $at,
-            'updated_at' => $at,
-        ]);
-
-        $value = $this->rows($connection)
+    private function increment(ConnectionInterface $connection, string $scope, string $type, string $periodKey): int
+    {
+        $now = CarbonImmutable::now();
+        $row = $this->rows($connection)
             ->where('scope', $scope)
             ->where('type', $type)
-            ->where('period_key', $periodKey)
-            ->lockForUpdate()
-            ->value('last_value');
+            ->where('period_key', $periodKey);
 
-        // The insert above is insertOrIgnore, which swallows any failure and not
-        // only a duplicate key. Reading nothing back therefore means the row was
-        // never written, and starting from zero would re-issue a used number.
+        $this->rows($connection)->upsert(
+            [[
+                'scope' => $scope,
+                'type' => $type,
+                'period_key' => $periodKey,
+                'last_value' => 0,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]],
+            ['scope', 'type', 'period_key'],
+            ['updated_at'],
+        );
+
+        $value = (clone $row)->lockForUpdate()->value('last_value');
+
         if (! is_numeric($value)) {
             throw new SequenceUnreadable($scope, $type, $periodKey);
         }
 
-        return (int) $value;
+        $sequence = (int) $value + 1;
+        $row->update(['last_value' => $sequence, 'updated_at' => $now]);
+
+        return $sequence;
     }
 
     private function toSequence(mixed $value): int

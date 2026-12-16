@@ -7,9 +7,8 @@ namespace Vimatech\DocumentNumbering\Exceptions;
 use Throwable;
 
 /**
- * Thrown when the sequence row cannot be locked for update, e.g. the database
- * aborted the statement after a lock-wait timeout or deadlock. The surrounding
- * transaction is rolled back, so no number is consumed.
+ * The message carries the database's own, so a caller's DB::transaction($callback, $attempts)
+ * still recognises the deadlock and retries.
  */
 final class SequenceLocked extends NumberingException
 {
@@ -21,10 +20,11 @@ final class SequenceLocked extends NumberingException
     ) {
         parent::__construct(
             sprintf(
-                'Could not acquire a lock on the [%s/%s] sequence for period [%s].',
+                'Could not acquire a lock on the [%s/%s] sequence for period [%s]. %s',
                 $type,
                 $scope,
                 $periodKey,
+                $previous?->getMessage() ?? '',
             ),
             0,
             $previous,

@@ -51,10 +51,9 @@ never happen.
 | Octane / FrankenPHP safe | ✅ |
 | UI | ❌ |
 
-> ⚠️ The package writes no engine-specific SQL, but the automated suite runs on
-> SQLite only, where `lockForUpdate()` compiles to an empty string. Read
-> [Database notes](#database-notes) before relying on the row lock in
-> production.
+> ⚠️ The package writes no engine-specific SQL. The concurrency test runs on
+> MySQL and PostgreSQL when pointed at them, but continuous integration runs it
+> on SQLite only. Read [Database notes](#database-notes).
 
 ## Requirements
 
@@ -301,12 +300,11 @@ $other->number;                                   // "INV-2026-00001"
 ## Concurrency & gap-free guarantees
 
 Each `(scope, type, period_key)` owns one row in `document_number_sequences`.
-Allocation runs inside a transaction and takes a `lockForUpdate()` lock on that
-row, so concurrent callers **serialise on the row** rather than racing the
-counter, on engines that implement row locks; see
-[Database notes](#database-notes). The first allocation for a new period inserts
-the row at `0`; the unique index on `(scope, type, period_key)` makes a lost
-insert race harmless.
+Allocation runs inside a transaction and opens with an upsert on that row, which
+creates it at `0` for a new period or takes its exclusive lock when it already
+exists, then reads and increments it. Concurrent callers **serialise on the
+row** rather than racing the counter, on engines that implement row locks; see
+[Database notes](#database-notes).
 
 ### `gap_free: true` (no gaps, default)
 
@@ -363,27 +361,35 @@ request-scoped state in long-lived listeners.
 
 ### Database notes
 
-- **MySQL / PostgreSQL**: `lockForUpdate()` issues `SELECT ... FOR UPDATE`;
-  row-level locks are held until commit. Recommended for production.
+- **MySQL / PostgreSQL**: the upsert takes the row's exclusive lock
+  (`INSERT ... ON DUPLICATE KEY UPDATE`, `INSERT ... ON CONFLICT DO UPDATE`),
+  held until commit. Recommended for production.
 - **SQLite**: write transactions lock the database file, which serialises
   writers and provides the same guarantees with coarser granularity. Great for
   tests and small single-writer apps.
 
 **What the test suite establishes, and what it does not.** Allocation goes
 through Laravel's query builder and contains no engine-specific SQL, so the same
-code path runs on all three. What differs is the guarantee underneath it, and
-the automated suite exercises only one of them: it runs on SQLite, where
-`lockForUpdate()` compiles to an empty string and the serialisation observed
-(including the no-gaps, no-duplicates concurrency test) comes from SQLite's
-database-wide write lock. The `SELECT ... FOR UPDATE` path that MySQL and
-PostgreSQL take is not covered by any test in this repository. Treat the row
-lock on those engines as designed-for and unproven here rather than verified,
-and see [CONTRIBUTING](CONTRIBUTING.md) for why a second connection holding the
-row does not close that gap.
+code path runs on all three. The concurrency test (8 processes, 200
+allocations, standalone and inside a caller's transaction, asserting no
+duplicates and no gaps) runs on SQLite by default, where the serialisation
+comes from SQLite's database-wide write lock. Pointed at MySQL or PostgreSQL
+through `NUMBERING_TEST_DRIVER` (see [CONTRIBUTING](CONTRIBUTING.md)), it
+exercises the row lock itself. Continuous integration currently runs it on
+SQLite only.
 
 If the database aborts a statement while waiting for the lock (lock-wait
 timeout or deadlock), a `Vimatech\DocumentNumbering\Exceptions\SequenceLocked`
 exception is thrown and the transaction is rolled back: no number is consumed.
+This holds inside your own transaction too. There, a deadlock on MySQL rolls
+back your whole transaction, not only the allocation; `SequenceLocked` carries
+the database's message, so `DB::transaction($callback, $attempts)` recognises
+it and retries your callback.
+
+Any other database failure during allocation (a missing table, a column the
+package does not populate) throws `SequenceUnreadable`, with the database error
+as its previous exception. An exception thrown by a `NumberAllocated` listener
+reaches you unchanged.
 
 ## Events
 
