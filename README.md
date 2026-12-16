@@ -47,15 +47,20 @@ never happen.
 | Gap-free mode (transaction-bound) | ✅ |
 | "Has this sequence been used?" across all periods | ✅ |
 | Opt-out of the gap-free save wrapping in the trait (`gap_free: false`) | ✅ |
-| Concurrency-safe (row locks) | ✅ |
+| No duplicate under concurrency (row locks) | ✅ |
 | Eloquent trait, event & facade | ✅ |
-| Database-portable (MySQL, PostgreSQL, SQLite) | ⚠️ |
+| MySQL, MariaDB, PostgreSQL, SQLite | ⚠️ |
 | Octane / FrankenPHP safe | ✅ |
 | UI | ❌ |
 
-> ⚠️ The package writes no engine-specific SQL. The concurrency test runs on
+> ⚠️ The package writes no engine-specific SQL, but the engines do not lock,
+> compare or fail alike: on MySQL at its default isolation level an allocation
+> held in an open transaction delays every other scope, MariaDB can deadlock on
+> the first allocation of a new sequence, and MySQL and MariaDB merge scopes
+> that differ only by case or accent. Read [Database notes](#database-notes).
+> The concurrency test runs on
 > MySQL and PostgreSQL when pointed at them, and continuous integration runs it
-> on SQLite, MySQL 8.4 and PostgreSQL 17. Read [Database notes](#database-notes).
+> on SQLite, MySQL 8.4 and PostgreSQL 17.
 
 ## Requirements
 
@@ -169,6 +174,18 @@ working; leave it off only if the period is shown elsewhere on your documents.
 A **scope** is an arbitrary string that isolates counters: typically a
 company, tenant or branch id. `acme` and `globex` each get their own
 `INV-2026-00001`.
+
+Scopes and types are compared by the database. PostgreSQL and SQLite compare
+them exactly. MySQL and MariaDB compare by the column's collation, and with
+their default collations `ACME` and `acme`, `e` and `é`, or `ss` and `ß`
+share one counter, so two tenants whose ids differ only that way would share
+one sequence. The published migration therefore gives `scope` and `type` the
+`utf8mb4_bin` collation on MySQL and MariaDB, which keeps case and accents
+apart on every version of both. It still treats trailing spaces as
+insignificant (`acme` and `acme ` share a counter), so do not pass scopes with
+trailing spaces. A table created by an earlier version of the migration keeps
+its collation until you change it yourself. Scopes are limited to 255
+characters: a longer one makes `next()` throw `SequenceUnreadable`.
 
 When you configure a scope column on a model (`$documentNumberScopeColumn`),
 that attribute **must be set before saving**. A missing value throws a
@@ -355,8 +372,9 @@ $other->number;                                   // "INV-2026-00001"
 Each `(scope, type, period_key)` owns one row in `document_number_sequences`.
 Allocation runs inside a transaction and opens with an upsert on that row, which
 creates it at `0` for a new period or takes its exclusive lock when it already
-exists, then reads and increments it. Concurrent callers **serialise on the
-row** rather than racing the counter, on engines that implement row locks; see
+exists, then reads and increments it. Concurrent callers of the same sequence
+**wait for each other** rather than racing the counter. Whether callers of
+*other* sequences wait too depends on the engine; see
 [Database notes](#database-notes).
 
 `next()` always allocates **inside the caller's open transaction** on the
@@ -427,12 +445,36 @@ request-scoped state in long-lived listeners.
 
 ### Database notes
 
-- **MySQL / PostgreSQL**: the upsert takes the row's exclusive lock
-  (`INSERT ... ON DUPLICATE KEY UPDATE`, `INSERT ... ON CONFLICT DO UPDATE`),
-  held until commit. Recommended for production.
+- **PostgreSQL**: the upsert (`INSERT ... ON CONFLICT DO UPDATE`) locks the
+  sequence's row until commit, and nothing else: allocations in other
+  sequences do not wait. At `REPEATABLE READ` or `SERIALIZABLE`, concurrent
+  allocations in one sequence fail with a serialization failure instead of
+  waiting; see the retry note below.
+- **MySQL**: the upsert (`INSERT ... ON DUPLICATE KEY UPDATE`) locks the
+  sequence's row until commit. At MySQL's default isolation level,
+  `REPEATABLE READ`, it also locks the end of the table's primary key, so an
+  allocation held in an open transaction delays the allocations of **every**
+  scope and type until that transaction ends. Measured on MySQL 8.4: another
+  tenant waited 5.2 seconds behind a transaction held for 6 seconds, and 0.01
+  seconds at `READ COMMITTED`. Keep allocating transactions short, or set
+  `'isolation_level' => 'READ COMMITTED'` on the connection that allocates.
+- **MariaDB**: allocations in other sequences do not wait (0.01 seconds in the
+  same measurement), but the first allocation of a new sequence (a new scope,
+  type or period) inside your transaction can deadlock with concurrent ones:
+  119 of 1,200 racing first allocations on MariaDB 11.8 at its default
+  isolation level, 158 at `READ COMMITTED`. Allocate inside
+  `DB::transaction($callback, 3)`, which retries the deadlock: the same race
+  then completed all 1,200, as did standalone calls. Continuous integration
+  does not run on MariaDB.
 - **SQLite**: write transactions lock the database file, which serialises
   writers and provides the same guarantees with coarser granularity. Great for
   tests and small single-writer apps.
+
+A lock wait timeout is retried by `next()` when it opened the transaction
+itself: up to `lock_attempts` times on MySQL and MariaDB (each attempt can wait
+`innodb_lock_wait_timeout`, 50 seconds by default), but not on PostgreSQL
+(`lock_timeout`) or SQL Server, which Laravel does not treat as a concurrency
+error. Inside your transaction it is never retried by the package.
 
 **What the test suite establishes, and what it does not.** Allocation goes
 through Laravel's query builder and contains no engine-specific SQL, so the same
@@ -440,7 +482,7 @@ code path runs on all three. The concurrency test (8 processes, 200
 allocations, standalone and inside a caller's transaction, asserting no
 duplicates and no gaps) runs on SQLite by default, where the serialisation
 comes from SQLite's database-wide write lock. Pointed at MySQL or PostgreSQL
-through `NUMBERING_TEST_DRIVER` (see [CONTRIBUTING](CONTRIBUTING.md)), it
+through `NUMBERING_TEST_DRIVER` (see [CONTRIBUTING](https://github.com/vimatech-io/laravel-document-numbering/blob/main/CONTRIBUTING.md)), it
 exercises the row lock itself. Continuous integration runs it on SQLite,
 MySQL 8.4 and PostgreSQL 17.
 
@@ -542,7 +584,7 @@ The suite includes a concurrency test that forks multiple worker processes,
 allocating standalone and inside their own transactions, and asserts that the
 allocated numbers contain **no duplicates and no gaps**. It runs on SQLite by
 default and on MySQL or PostgreSQL when pointed at one; see
-[CONTRIBUTING](CONTRIBUTING.md).
+[CONTRIBUTING](https://github.com/vimatech-io/laravel-document-numbering/blob/main/CONTRIBUTING.md).
 
 ## Design Principles
 
@@ -568,11 +610,11 @@ Please ensure:
 - PHPStan passes (`composer analyse`)
 - Code style is formatted with Pint (`composer format`)
 
-Please see [CONTRIBUTING](CONTRIBUTING.md) for details.
+Please see [CONTRIBUTING](https://github.com/vimatech-io/laravel-document-numbering/blob/main/CONTRIBUTING.md) for details.
 
 ## Security Vulnerabilities
 
-Please review our [Security Policy](SECURITY.md) for reporting vulnerabilities.
+Please review our [Security Policy](https://github.com/vimatech-io/laravel-document-numbering/blob/main/SECURITY.md) for reporting vulnerabilities.
 
 ## License
 

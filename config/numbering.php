@@ -36,10 +36,14 @@ return [
     | Lock retry attempts
     |--------------------------------------------------------------------------
     |
-    | How many times the allocation transaction is retried when the database
-    | reports a deadlock or a busy/locked error. Raise this for workloads with
-    | heavy write contention on the same sequence. Must be an integer of at
-    | least 1; any other value is refused (cast an environment value).
+    | How many times next() runs the allocation when the database reports an
+    | error Laravel treats as a concurrency error: a deadlock, SQLite's
+    | "database is locked", or a MySQL/MariaDB lock wait timeout (each attempt
+    | can wait innodb_lock_wait_timeout, 50 seconds by default). A PostgreSQL
+    | lock_timeout or a SQL Server lock timeout is not retried. Inside a
+    | transaction you opened, the allocation runs once and your transaction
+    | decides. Must be an integer of at least 1; any other value is refused
+    | (cast an environment value).
     |
     */
 
