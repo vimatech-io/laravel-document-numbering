@@ -17,8 +17,8 @@ final class PatternCompiler
 
     private const SEQUENCE = '/^seq:(\d+)$/';
 
-    /** The counter is an unsigned 64-bit integer: no value has more digits. */
-    public const MAX_SEQUENCE_WIDTH = 20;
+    /** The counter is read back as a PHP integer, and PHP_INT_MAX has 19 digits. */
+    public const MAX_SEQUENCE_WIDTH = 19;
 
     public static function supportedTokens(): string
     {

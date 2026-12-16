@@ -45,15 +45,15 @@ it('validates patterns without rendering them', function (): void {
         ->toThrow(InvalidPattern::class);
 });
 
-it('refuses a sequence width beyond the twenty digits a counter can reach', function (string $pattern): void {
+it('refuses a sequence width beyond the digits of the largest PHP integer', function (string $pattern): void {
     expect(fn () => $this->compiler->validate($pattern))
-        ->toThrow(InvalidPattern::class, '20');
-})->with(['{seq:21}', '{seq:99999999999999999999}']);
+        ->toThrow(InvalidPattern::class, '19');
+})->with(['{seq:20}', '{seq:99999999999999999999}']);
 
-it('accepts a sequence width up to twenty digits', function (): void {
-    $this->compiler->validate('{seq:20}');
+it('accepts a sequence width as wide as the largest PHP integer', function (): void {
+    $this->compiler->validate('{seq:19}');
 
-    expect($this->compiler->compile('{seq:20}', 7, $this->at))->toBe('00000000000000000007');
+    expect($this->compiler->compile('{seq:19}', PHP_INT_MAX, $this->at))->toBe((string) PHP_INT_MAX);
 });
 
 it('names every supported token when it refuses an unknown one', function (): void {
