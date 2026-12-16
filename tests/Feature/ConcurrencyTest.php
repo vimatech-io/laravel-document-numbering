@@ -44,7 +44,6 @@ beforeEach(function (): void {
     config()->set('numbering.connection', 'concurrency');
 
     DB::purge('concurrency');
-    Schema::connection('concurrency')->dropIfExists('allocated_numbers');
     Artisan::call('migrate:fresh', [
         '--database' => 'concurrency',
         '--path' => realpath(__DIR__.'/../../database/migrations'),
