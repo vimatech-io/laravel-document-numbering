@@ -79,9 +79,10 @@ jobs:
 
   # SQLite serialises every write transaction, so the tests job cannot tell
   # whether the sequence row lock holds. These run the concurrency test on
-  # engines with row locks: no other package in the set allocates under one.
+  # engines with row locks.
   concurrency-mysql:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     name: Concurrency on MySQL
 
     services:
@@ -128,6 +129,7 @@ jobs:
 
   concurrency-postgres:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     name: Concurrency on PostgreSQL
 
     services:
