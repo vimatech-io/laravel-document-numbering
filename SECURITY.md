@@ -1,36 +1,37 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-| Version | Supported          |
-|---------|--------------------|
-| 1.x     | ✅                 |
+| Version | Supported |
+|---------|-----------|
+| 2.x     | ✅        |
+| 1.x     | ❌        |
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
-If you discover a security vulnerability within Laravel Document Numbering, please send an email to **hello@adelzemzemi.com**.
+If you find a security vulnerability in Laravel Document Numbering, email **hello@adelzemzemi.com**.
 
-**Please do not report security vulnerabilities through public GitHub issues.**
+**Please do not report vulnerabilities through public GitHub issues.**
 
-Every report is read and taken seriously.
+Every report is read.
 
 ## What to include
 
-- A description of the vulnerability
-- Steps to reproduce
-- Potential impact
-- Suggested fix (if any)
+- What the vulnerability is
+- Steps to reproduce it
+- The impact you see
+- A suggested fix, if you have one
 
 ## Response timeline
 
-This package is maintained on a best-effort basis. The timings below are targets, not guarantees.
+This package is maintained on a best-effort basis. These times are targets, not guarantees.
 
-- **Acknowledgement:** we aim to acknowledge your report within 5 business days.
-- **Initial assessment:** we aim to share a first assessment within 10 business days of acknowledgement.
-- **Fix release:** prioritised according to severity. We will keep you informed of progress.
+- **Acknowledgement:** within 5 business days.
+- **First assessment:** within 10 business days of the acknowledgement.
+- **Fix:** released according to severity. We keep you updated.
 
-If you have not received an acknowledgement after 10 business days, please send a follow-up email to the same address.
+If you have heard nothing after 10 business days, send a follow-up to the same address.
 
 ## Disclosure policy
 
-We follow coordinated disclosure. Please give us a reasonable opportunity to release a fix before any public disclosure, and we will agree the timing with you.
+We follow coordinated disclosure. Please give us a reasonable chance to release a fix before you go public. We will agree on the timing with you.
