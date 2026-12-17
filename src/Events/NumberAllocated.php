@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace Vimatech\DocumentNumbering\Events;
 
 /**
- * Dispatched after a number has been allocated. For gap-free types this fires
- * inside the caller's transaction, so a later rollback also discards anything
- * a listener did within that transaction.
+ * Dispatched inside the allocating transaction, before it commits: a rollback can reissue the number.
+ * A listener with effects outside the database should implement ShouldHandleEventsAfterCommit.
  */
 final class NumberAllocated
 {

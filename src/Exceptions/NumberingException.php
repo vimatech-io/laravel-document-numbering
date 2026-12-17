@@ -6,7 +6,4 @@ namespace Vimatech\DocumentNumbering\Exceptions;
 
 use RuntimeException;
 
-/**
- * Base exception for the document numbering package.
- */
 class NumberingException extends RuntimeException {}

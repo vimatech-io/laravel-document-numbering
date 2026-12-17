@@ -4,26 +4,14 @@ declare(strict_types=1);
 
 namespace Vimatech\DocumentNumbering\Concerns;
 
+use DateTimeInterface;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
+use Vimatech\DocumentNumbering\Exceptions\InvalidConfiguration;
 use Vimatech\DocumentNumbering\Facades\Numbering;
 use Vimatech\DocumentNumbering\NumberingManager;
 
 /**
- * Assigns a configured document number to a model on creation.
- *
- * The number is allocated during the `creating` event. For gap-free types the
- * model's first save is wrapped in a transaction so the allocation and the
- * INSERT commit together: if the INSERT fails, the number is released.
- *
- * Configure the model with either properties or method overrides:
- *
- *   protected string $documentNumberType = 'invoice';
- *   protected string $documentNumberColumn = 'number';          // default: 'number'
- *   protected string $documentNumberScopeColumn = 'company_id';  // optional
- *
- * Or override documentNumberType() / documentNumberScope() / documentNumberColumn().
- *
  * @mixin Model
  */
 trait HasDocumentNumber
@@ -38,8 +26,7 @@ trait HasDocumentNumber
     }
 
     /**
-     * Wrap the initial save in a transaction for gap-free types so that the
-     * number allocation and the row INSERT are committed atomically.
+     * Gap-free only if the allocation and the INSERT commit together, so on one connection.
      *
      * @param  array{touch?: bool|null}  $options
      */
@@ -49,14 +36,17 @@ trait HasDocumentNumber
             return parent::save($options);
         }
 
-        return (bool) $this->getConnection()->transaction(
+        $connection = $this->getConnection();
+
+        if (! app(NumberingManager::class)->allocatesOn($connection)) {
+            throw InvalidConfiguration::gapFreeAcrossConnections(static::class, $this->documentNumberType());
+        }
+
+        return (bool) $connection->transaction(
             fn (): bool => parent::save($options),
         );
     }
 
-    /**
-     * Allocate and assign the number if one is not already present.
-     */
     public function assignDocumentNumber(): void
     {
         $column = $this->documentNumberColumn();
@@ -68,12 +58,17 @@ trait HasDocumentNumber
         $this->setAttribute($column, Numbering::for(
             $this->documentNumberScope(),
             $this->documentNumberType(),
-        )->next());
+        )->next($this->documentNumberDate()));
     }
 
     /**
-     * The configured type key (must exist in config/numbering.php "types").
+     * Null numbers the document by the current time.
      */
+    public function documentNumberDate(): ?DateTimeInterface
+    {
+        return null;
+    }
+
     public function documentNumberType(): string
     {
         $value = $this->documentNumberOption('documentNumberType');
@@ -89,9 +84,6 @@ trait HasDocumentNumber
         ));
     }
 
-    /**
-     * The attribute that receives the allocated number.
-     */
     public function documentNumberColumn(): string
     {
         $value = $this->documentNumberOption('documentNumberColumn');
@@ -100,12 +92,7 @@ trait HasDocumentNumber
     }
 
     /**
-     * The allocation scope. Defaults to the value of $documentNumberScopeColumn
-     * (e.g. company/tenant id) when defined, otherwise a single global scope.
-     *
-     * When a scope column is configured it must hold a value: silently falling
-     * back to the global scope could mix one tenant's numbers into another's
-     * sequence, so a missing value fails loudly instead.
+     * A configured scope column without a value throws: the global scope would mix tenants.
      */
     public function documentNumberScope(): string
     {
@@ -128,9 +115,6 @@ trait HasDocumentNumber
         ));
     }
 
-    /**
-     * True when this save is the gap-free allocation of a new model.
-     */
     protected function shouldWrapSaveForDocumentNumber(): bool
     {
         if ($this->exists) {
@@ -147,10 +131,6 @@ trait HasDocumentNumber
         return $manager->knows($type) && $manager->configFor($type)['gap_free'];
     }
 
-    /**
-     * Read an optional trait-configuration property without tripping over
-     * models that do not declare it.
-     */
     private function documentNumberOption(string $property): mixed
     {
         return property_exists($this, $property) ? $this->{$property} : null;

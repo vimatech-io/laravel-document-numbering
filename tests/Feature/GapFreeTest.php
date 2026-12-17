@@ -3,9 +3,11 @@
 declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Vimatech\DocumentNumbering\Exceptions\InvalidConfiguration;
 use Vimatech\DocumentNumbering\Facades\Numbering;
 use Vimatech\DocumentNumbering\Tests\Fixtures\Invoice;
 
@@ -75,3 +77,74 @@ it('does not consume a number when the model creation transaction rolls back', f
     $invoice = Invoice::create(['company_id' => 'acme']);
     expect($invoice->number)->toBe('INV-2026-00001');
 });
+
+it('refuses a gap-free save when the numbering connection is not the model connection', function (): void {
+    useSeparateNumberingConnection();
+
+    expect(fn () => Invoice::create(['company_id' => 'acme']))
+        ->toThrow(InvalidConfiguration::class, 'numbering.connection');
+
+    expect(Invoice::query()->count())->toBe(0);
+    expect(DB::connection('numbering')->table('document_number_sequences')->count())->toBe(0);
+});
+
+it('still saves a type that is not gap-free across two connections', function (): void {
+    useSeparateNumberingConnection();
+    config()->set('numbering.types.invoice.gap_free', false);
+
+    expect(Invoice::create(['company_id' => 'acme'])->number)->toBe('INV-2026-00001');
+});
+
+function useSeparateNumberingConnection(): void
+{
+    config()->set('database.connections.numbering', [
+        'driver' => 'sqlite',
+        'database' => ':memory:',
+        'prefix' => '',
+    ]);
+    config()->set('numbering.connection', 'numbering');
+
+    Schema::connection('numbering')->create('document_number_sequences', function (Blueprint $table): void {
+        $table->id();
+        $table->string('scope');
+        $table->string('type');
+        $table->string('period_key');
+        $table->unsignedBigInteger('last_value')->default(0);
+        $table->timestamps();
+        $table->unique(['scope', 'type', 'period_key']);
+    });
+}
+
+it('accepts a numbering connection named explicitly when it is the model connection', function (): void {
+    config()->set('numbering.connection', config('database.default'));
+
+    expect(Invoice::create(['company_id' => 'acme'])->number)->toBe('INV-2026-00001');
+});
+
+it('releases a number on rollback inside a caller transaction even when the type is not gap-free', function (): void {
+    expect(Numbering::for('acme', 'quote')->next())->toBe('QUO-2026-00001');
+
+    try {
+        DB::transaction(function (): void {
+            Numbering::for('acme', 'quote')->next();
+            throw new RuntimeException('boom');
+        });
+    } catch (RuntimeException) {
+    }
+
+    expect(Numbering::for('acme', 'quote')->next())->toBe('QUO-2026-00002');
+});
+
+it('makes gap_free decide whether the trait keeps the number of a failed insert', function (bool $gapFree, string $next): void {
+    config()->set('numbering.types.invoice.gap_free', $gapFree);
+    Schema::table('invoices', function (Blueprint $table): void {
+        $table->string('customer');
+    });
+
+    expect(fn () => Invoice::create(['company_id' => 'acme']))->toThrow(QueryException::class);
+
+    expect(Invoice::create(['company_id' => 'acme', 'customer' => 'x'])->number)->toBe($next);
+})->with([
+    'gap-free: the number is released' => [true, 'INV-2026-00001'],
+    'not gap-free: the number is consumed' => [false, 'INV-2026-00002'],
+]);

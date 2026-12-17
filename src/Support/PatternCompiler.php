@@ -5,81 +5,97 @@ declare(strict_types=1);
 namespace Vimatech\DocumentNumbering\Support;
 
 use DateTimeInterface;
+use Vimatech\DocumentNumbering\Enums\ResetPolicy;
 use Vimatech\DocumentNumbering\Exceptions\InvalidPattern;
 
-/**
- * Renders a document number pattern into a concrete string.
- *
- * Supported tokens:
- *   {YYYY}   4-digit year
- *   {YY}     2-digit year
- *   {MM}     2-digit month
- *   {seq:n}  the sequence value, zero-padded to n digits
- *
- * Any character outside of a token is emitted verbatim.
- */
 final class PatternCompiler
 {
-    /**
-     * Matches a single `{...}` token. The body is validated separately so we
-     * can raise a helpful error on unknown tokens instead of silently
-     * leaving them in the output.
-     */
+    /** Date token => DateTimeInterface::format() character. */
+    private const DATE_TOKENS = ['YYYY' => 'Y', 'YY' => 'y', 'MM' => 'm'];
+
     private const TOKEN = '/\{([^}]*)\}/';
+
+    private const SEQUENCE = '/^seq:(\d+)$/';
+
+    /** The counter is read back as a PHP integer, and PHP_INT_MAX has 19 digits. */
+    public const MAX_SEQUENCE_WIDTH = 19;
+
+    public static function supportedTokens(): string
+    {
+        return implode(', ', [...array_map(fn (string $token): string => '{'.$token.'}', array_keys(self::DATE_TOKENS)), '{seq:n}']);
+    }
 
     public function compile(string $pattern, int $sequence, DateTimeInterface $at): string
     {
-        $result = preg_replace_callback(
-            self::TOKEN,
-            function (array $matches) use ($pattern, $sequence, $at): string {
-                return $this->render($pattern, $matches[1], $sequence, $at);
-            },
-            $pattern,
-        );
+        $replacements = [];
 
-        // preg_replace_callback only returns null on a malformed PCRE pattern,
-        // which cannot happen with the constant above, but keep the contract.
-        return $result ?? $pattern;
+        foreach ($this->tokens($pattern) as $body) {
+            $width = $this->sequenceWidth($pattern, $body);
+
+            $replacements['{'.$body.'}'] = $width === null
+                ? $at->format($this->dateFormat($pattern, $body))
+                : str_pad((string) $sequence, $width, '0', STR_PAD_LEFT);
+        }
+
+        return strtr($pattern, $replacements);
     }
 
-    /**
-     * Validate that a pattern only uses known tokens. Useful for failing fast
-     * at boot or in tests rather than at allocation time.
-     */
     public function validate(string $pattern): void
     {
-        if (preg_match_all(self::TOKEN, $pattern, $matches) === 0) {
-            return;
+        $hasSequence = false;
+
+        foreach ($this->tokens($pattern) as $body) {
+            if ($this->sequenceWidth($pattern, $body) !== null) {
+                $hasSequence = true;
+            } else {
+                $this->dateFormat($pattern, $body);
+            }
         }
 
-        foreach ($matches[1] as $body) {
-            $this->assertKnown($pattern, $body);
+        if (! $hasSequence) {
+            throw InvalidPattern::withoutSequence($pattern);
         }
     }
 
-    private function render(string $pattern, string $body, int $sequence, DateTimeInterface $at): string
+    public function carriesPeriod(string $pattern, ResetPolicy $reset): bool
     {
-        if (preg_match('/^seq:(\d+)$/', $body, $m) === 1) {
-            return str_pad((string) $sequence, (int) $m[1], '0', STR_PAD_LEFT);
-        }
+        $tokens = $this->tokens($pattern);
+        $year = array_intersect(['YYYY', 'YY'], $tokens) !== [];
 
-        return match ($body) {
-            'YYYY' => $at->format('Y'),
-            'YY' => $at->format('y'),
-            'MM' => $at->format('m'),
-            default => throw InvalidPattern::unknownToken($pattern, '{'.$body.'}'),
+        return match ($reset) {
+            ResetPolicy::Never => true,
+            ResetPolicy::Yearly => $year,
+            ResetPolicy::Monthly => $year && in_array('MM', $tokens, true),
         };
     }
 
-    private function assertKnown(string $pattern, string $body): void
+    /**
+     * @return list<string>
+     */
+    private function tokens(string $pattern): array
     {
-        $known = $body === 'YYYY'
-            || $body === 'YY'
-            || $body === 'MM'
-            || preg_match('/^seq:(\d+)$/', $body) === 1;
+        preg_match_all(self::TOKEN, $pattern, $matches);
 
-        if (! $known) {
-            throw InvalidPattern::unknownToken($pattern, '{'.$body.'}');
+        return $matches[1];
+    }
+
+    private function sequenceWidth(string $pattern, string $body): ?int
+    {
+        if (preg_match(self::SEQUENCE, $body, $m) !== 1) {
+            return null;
         }
+
+        $digits = ltrim($m[1], '0');
+
+        if (strlen($digits) > 2 || (int) $digits > self::MAX_SEQUENCE_WIDTH) {
+            throw InvalidPattern::sequenceTooWide($pattern, self::MAX_SEQUENCE_WIDTH);
+        }
+
+        return (int) $digits;
+    }
+
+    private function dateFormat(string $pattern, string $body): string
+    {
+        return self::DATE_TOKENS[$body] ?? throw InvalidPattern::unknownToken($pattern, '{'.$body.'}');
     }
 }

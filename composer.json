@@ -1,6 +1,6 @@
 {
     "name": "vimatech/laravel-document-numbering",
-    "description": "Sequential, concurrency-safe document numbers for Laravel, gap-free by default: invoices, quotes and credit notes. Configurable patterns, per-scope counters, period resets, row-lock safety.",
+    "description": "Sequential, concurrency-safe document numbers for Laravel, gap-free by default. For invoices, quotes and credit notes: configurable patterns, per-scope counters, period resets and row locks.",
     "keywords": [
         "laravel",
         "invoice",
@@ -25,17 +25,15 @@
     ],
     "require": {
         "php": "^8.3",
-        "illuminate/contracts": "^11.0 || ^12.0 || ^13.0",
-        "illuminate/database": "^11.0 || ^12.0 || ^13.0",
-        "illuminate/support": "^11.0 || ^12.0 || ^13.0",
-        "nesbot/carbon": "^2.72 || ^3.0"
+        "laravel/framework": "^12.0 || ^13.0",
+        "nesbot/carbon": "^3.8.4"
     },
     "require-dev": {
-        "larastan/larastan": "^2.9 || ^3.0",
+        "larastan/larastan": "^3.16",
         "laravel/pint": "^1.18",
-        "orchestra/testbench": "^9.5 || ^10.0 || ^11.0",
+        "orchestra/testbench": "^10.0 || ^11.0",
         "pestphp/pest": "^3.5 || ^4.0",
-        "phpstan/phpstan": "^1.12 || ^2.0"
+        "phpstan/phpstan": "^2.4"
     },
     "autoload": {
         "psr-4": {
